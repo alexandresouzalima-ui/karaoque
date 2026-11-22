@@ -5,6 +5,7 @@ import { Header } from './components/Header';
 import { SongGallery } from './components/SongGallery';
 import { SongSetupModal } from './components/SongSetupModal';
 import { ImportSongModal } from './components/ImportSongModal';
+import { MicTestModal } from './components/MicTestModal';
 import { KaraokeStage } from './components/KaraokeStage';
 import { ResultsScreen } from './components/ResultsScreen';
 
@@ -30,6 +31,11 @@ export function App() {
   const [setupSong, setSetupSong] = useState<Song | null>(null);
   const [setupInitialShift, setSetupInitialShift] = useState(0);
   const [importOpen, setImportOpen] = useState(false);
+
+  // Microphone test & device selection state
+  const [micTestOpen, setMicTestOpen] = useState(false);
+  const [selectedMicDeviceId, setSelectedMicDeviceId] = useState<string | undefined>(undefined);
+  const [micVerified, setMicVerified] = useState(false);
 
   const [activeSession, setActiveSession] = useState<SessionConfig | null>(null);
   const [lastResult, setLastResult] = useState<SongResult | null>(null);
@@ -70,7 +76,6 @@ export function App() {
   const handleSongImported = useCallback((newSong: Song) => {
     setImportedSongs((prev) => [newSong, ...prev]);
     setImportOpen(false);
-    // Open setup immediately so the user can choose the key & test mic before singing!
     setSetupInitialShift(0);
     setSetupSong(newSong);
   }, []);
@@ -92,9 +97,9 @@ export function App() {
 
   const handleReplay = useCallback(() => {
     if (!activeSession) return;
-    setActiveSession({ ...activeSession });
+    setActiveSession({ ...activeSession, micDeviceId: selectedMicDeviceId });
     setView('stage');
-  }, [activeSession]);
+  }, [activeSession, selectedMicDeviceId]);
 
   const handleChangeKeyFromResults = useCallback(() => {
     if (!lastResult) return;
@@ -103,12 +108,18 @@ export function App() {
     setSetupSong(lastResult.song);
   }, [lastResult]);
 
+  const handleMicVerified = useCallback(() => {
+    setMicVerified(true);
+  }, []);
+
   return (
     <div className="app-shell">
       {view !== 'stage' && (
         <Header
           onGoHome={handleGoHome}
           onOpenImport={() => setImportOpen(true)}
+          onOpenMicTest={() => setMicTestOpen(true)}
+          micVerified={micVerified}
           showImportButton={view === 'gallery'}
         />
       )}
@@ -117,8 +128,10 @@ export function App() {
         <SongGallery
           songs={allSongs}
           bestScores={bestScores}
+          micVerified={micVerified}
           onSelectSong={handleSelectSong}
           onOpenImport={() => setImportOpen(true)}
+          onOpenMicTest={() => setMicTestOpen(true)}
           onDeleteImported={handleDeleteImported}
         />
       )}
@@ -142,10 +155,12 @@ export function App() {
         />
       )}
 
-      {setupSong && (
+      {setupSong && !micTestOpen && (
         <SongSetupModal
           song={setupSong}
           initialShift={setupInitialShift}
+          selectedMicDeviceId={selectedMicDeviceId}
+          onOpenFullMicTest={() => setMicTestOpen(true)}
           onClose={() => setSetupSong(null)}
           onStart={handleStartSession}
         />
@@ -155,6 +170,15 @@ export function App() {
         <ImportSongModal
           onClose={() => setImportOpen(false)}
           onImported={handleSongImported}
+        />
+      )}
+
+      {micTestOpen && (
+        <MicTestModal
+          selectedDeviceId={selectedMicDeviceId}
+          onSelectDevice={setSelectedMicDeviceId}
+          onVerified={handleMicVerified}
+          onClose={() => setMicTestOpen(false)}
         />
       )}
     </div>

@@ -127,7 +127,7 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
     }
 
     try {
-      await detectorRef.current.start();
+      await detectorRef.current.start(config.micDeviceId);
       setMicReady(true);
       setCountdown(3);
     } catch (err) {
@@ -139,7 +139,7 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
           : 'Permita o acesso ao microfone no navegador para calcular sua nota de afinação.',
       );
     }
-  }, [config.backingVolume, semitoneShift, song, vocalGuideOn]);
+  }, [config.backingVolume, config.micDeviceId, semitoneShift, song, vocalGuideOn]);
 
   // Mount & cleanup
   useEffect(() => {

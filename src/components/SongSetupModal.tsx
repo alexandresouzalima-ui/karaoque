@@ -24,6 +24,8 @@ import { MicrophonePitchDetector } from '../audio/pitchDetector';
 interface SongSetupModalProps {
   song: Song;
   initialShift?: number;
+  selectedMicDeviceId?: string;
+  onOpenFullMicTest: () => void;
   onClose: () => void;
   onStart: (config: SessionConfig) => void;
 }
@@ -31,6 +33,8 @@ interface SongSetupModalProps {
 export function SongSetupModal({
   song,
   initialShift = 0,
+  selectedMicDeviceId,
+  onOpenFullMicTest,
   onClose,
   onStart,
 }: SongSetupModalProps) {
@@ -77,7 +81,7 @@ export function SongSetupModal({
     setMicError(null);
     const detector = new MicrophonePitchDetector();
     try {
-      await detector.start();
+      await detector.start(selectedMicDeviceId);
       detectorRef.current = detector;
       setMicTesting(true);
 
@@ -117,6 +121,7 @@ export function SongSetupModal({
       semitoneShift,
       vocalGuide,
       backingVolume,
+      micDeviceId: selectedMicDeviceId,
     });
   };
 
@@ -279,14 +284,26 @@ export function SongSetupModal({
               </div>
 
               <div className="mic-test-box">
-                <button
-                  type="button"
-                  className={`btn btn-sm ${micTesting ? 'btn-danger' : 'btn-secondary'}`}
-                  onClick={toggleMicTest}
-                >
-                  {micTesting ? <MicOff size={15} /> : <Mic size={15} />}
-                  <span>{micTesting ? 'Parar teste' : 'Testar microfone'}</span>
-                </button>
+                <div className="mic-test-btns">
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${micTesting ? 'btn-danger' : 'btn-secondary'}`}
+                    onClick={toggleMicTest}
+                  >
+                    {micTesting ? <MicOff size={15} /> : <Mic size={15} />}
+                    <span>{micTesting ? 'Parar' : 'Teste rápido'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-xs"
+                    onClick={() => {
+                      stopMicTest();
+                      onOpenFullMicTest();
+                    }}
+                  >
+                    Teste completo (gravar/ouvir)
+                  </button>
+                </div>
 
                 <div className="mic-test-readout">
                   {micTesting ? (

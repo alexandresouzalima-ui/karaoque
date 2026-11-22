@@ -61,6 +61,8 @@ export interface SessionConfig {
   vocalGuide: boolean;
   /** Volume of backing track (0..1) */
   backingVolume: number;
+  /** Optional chosen microphone deviceId */
+  micDeviceId?: string;
 }
 
 export type PitchQuality = 'perfect' | 'good' | 'almost' | 'off' | 'silent';

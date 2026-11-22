@@ -16,8 +16,10 @@ import { formatDuration, formatKeyShort } from '../utils/musicTheory';
 interface SongGalleryProps {
   songs: Song[];
   bestScores: Record<string, number>;
+  micVerified: boolean;
   onSelectSong: (song: Song) => void;
   onOpenImport: () => void;
+  onOpenMicTest: () => void;
   onDeleteImported: (songId: string) => void;
 }
 
@@ -26,8 +28,10 @@ type FilterTab = 'all' | 'demo' | 'imported';
 export function SongGallery({
   songs,
   bestScores,
+  micVerified,
   onSelectSong,
   onOpenImport,
+  onOpenMicTest,
   onDeleteImported,
 }: SongGalleryProps) {
   const [query, setQuery] = useState('');
@@ -68,10 +72,10 @@ export function SongGallery({
             Ajuste o tom ideal antes de começar e acompanhe as barras de afinação em tempo real.
           </p>
           <div className="hero-features">
-            <div className="hero-chip">
+            <button type="button" className="btn btn-primary btn-sm" onClick={onOpenMicTest}>
               <Mic size={15} />
-              <span>Análise vocal em tempo real</span>
-            </div>
+              <span>{micVerified ? 'Microfone Verificado ✓ (Testar de novo)' : 'Testar Microfone Agora'}</span>
+            </button>
             <div className="hero-chip">
               <Sliders size={15} />
               <span>Transposição de tom (-6 a +6)</span>

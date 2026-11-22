@@ -6,17 +6,29 @@ const MAX_VOICE_HZ = 1050; // ~C6
 const YIN_THRESHOLD = 0.16;
 const RMS_NOISE_GATE = 0.015;
 
+export async function listAudioInputDevices(): Promise<MediaDeviceInfo[]> {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+    return [];
+  }
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  return devices.filter((d) => d.kind === 'audioinput');
+}
+
 export class MicrophonePitchDetector {
   private audioCtx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
+  private monitorGain: GainNode | null = null;
   private stream: MediaStream | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private buffer: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(2048 * 4));
   private recentMidis: number[] = [];
   private isRunning = false;
+  private monitorEnabled = false;
 
-  async start(): Promise<void> {
-    if (this.isRunning) return;
+  async start(deviceId?: string): Promise<void> {
+    if (this.isRunning) {
+      this.stop();
+    }
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error(
@@ -24,20 +36,24 @@ export class MicrophonePitchDetector {
       );
     }
 
-    const constraints: MediaStreamConstraints = {
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: false,
-      },
-      video: false,
+    const audioConstraints: MediaTrackConstraints = {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: false,
+      ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
     };
 
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia(constraints);
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: audioConstraints,
+        video: false,
+      });
     } catch {
-      // Fallback with basic audio constraint for stricter mobile browsers
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      // Fallback with simpler constraints if the browser or specific device rejects strict flags
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: deviceId ? { deviceId: { ideal: deviceId } } : true,
+        video: false,
+      });
     }
 
     const AudioCtx =
@@ -55,6 +71,12 @@ export class MicrophonePitchDetector {
     this.source = this.audioCtx.createMediaStreamSource(this.stream);
     this.source.connect(this.analyser);
 
+    this.monitorGain = this.audioCtx.createGain();
+    this.monitorGain.gain.value = 0;
+    this.source.connect(this.monitorGain);
+    this.monitorGain.connect(this.audioCtx.destination);
+    this.monitorEnabled = false;
+
     this.buffer = new Float32Array(new ArrayBuffer(this.analyser.fftSize * 4));
     this.recentMidis = [];
     this.isRunning = true;
@@ -62,6 +84,7 @@ export class MicrophonePitchDetector {
 
   stop(): void {
     this.isRunning = false;
+    this.monitorEnabled = false;
     this.recentMidis = [];
 
     if (this.source) {
@@ -71,6 +94,15 @@ export class MicrophonePitchDetector {
         // ignore
       }
       this.source = null;
+    }
+
+    if (this.monitorGain) {
+      try {
+        this.monitorGain.disconnect();
+      } catch {
+        // ignore
+      }
+      this.monitorGain = null;
     }
 
     if (this.stream) {
@@ -87,6 +119,38 @@ export class MicrophonePitchDetector {
 
   get active(): boolean {
     return this.isRunning;
+  }
+
+  getMediaStream(): MediaStream | null {
+    return this.stream;
+  }
+
+  getActiveTrackLabel(): string {
+    const track = this.stream?.getAudioTracks()[0];
+    return track?.label || 'Microfone padrão do sistema';
+  }
+
+  setMonitorEnabled(enabled: boolean): void {
+    this.monitorEnabled = enabled;
+    if (this.monitorGain && this.audioCtx) {
+      this.monitorGain.gain.setTargetAtTime(
+        enabled ? 0.65 : 0,
+        this.audioCtx.currentTime,
+        0.03,
+      );
+    }
+  }
+
+  isMonitorEnabled(): boolean {
+    return this.monitorEnabled;
+  }
+
+  getWaveformSnapshot(): Float32Array {
+    if (!this.isRunning || !this.analyser) {
+      return this.buffer;
+    }
+    this.analyser.getFloatTimeDomainData(this.buffer);
+    return this.buffer;
   }
 
   /**

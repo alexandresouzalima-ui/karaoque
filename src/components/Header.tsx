@@ -1,12 +1,20 @@
-import { Mic2, Upload, Sparkles } from 'lucide-react';
+import { Mic2, Upload, Mic, CheckCircle2 } from 'lucide-react';
 
 interface HeaderProps {
   onGoHome: () => void;
   onOpenImport: () => void;
+  onOpenMicTest: () => void;
+  micVerified: boolean;
   showImportButton: boolean;
 }
 
-export function Header({ onGoHome, onOpenImport, showImportButton }: HeaderProps) {
+export function Header({
+  onGoHome,
+  onOpenImport,
+  onOpenMicTest,
+  micVerified,
+  showImportButton,
+}: HeaderProps) {
   return (
     <header className="app-header">
       <div className="app-header-inner">
@@ -23,12 +31,17 @@ export function Header({ onGoHome, onOpenImport, showImportButton }: HeaderProps
         </button>
 
         <div className="header-actions">
-          <div className="header-pill hide-mobile">
-            <Sparkles size={14} />
-            <span>Detecção YIN em tempo real</span>
-          </div>
+          <button
+            type="button"
+            className={`btn btn-sm ${micVerified ? 'btn-verified' : 'btn-secondary'}`}
+            onClick={onOpenMicTest}
+          >
+            {micVerified ? <CheckCircle2 size={15} /> : <Mic size={15} />}
+            <span>{micVerified ? 'Microfone OK' : 'Testar Microfone'}</span>
+          </button>
+
           {showImportButton && (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenImport}>
+            <button type="button" className="btn btn-ghost btn-sm hide-mobile" onClick={onOpenImport}>
               <Upload size={16} />
               <span>Importar MP3 + LRC</span>
             </button>
