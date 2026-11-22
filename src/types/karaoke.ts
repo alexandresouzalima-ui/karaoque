@@ -1,0 +1,118 @@
+export type MusicalMode = 'Maior' | 'Menor';
+
+export type Difficulty = 'Fácil' | 'Médio' | 'Difícil';
+
+export type SongSource = 'demo' | 'imported';
+
+export interface MelodyNote {
+  /** Start time in seconds */
+  start: number;
+  /** Duration in seconds */
+  duration: number;
+  /** Target MIDI note number (e.g. 60 = C4) */
+  midi: number;
+  /** Syllable or word sung on this note */
+  lyric: string;
+}
+
+export interface ChordEvent {
+  start: number;
+  duration: number;
+  /** Array of MIDI notes for the accompaniment chord */
+  notes: number[];
+  /** Optional bass root MIDI note */
+  bass?: number;
+}
+
+export interface LyricLine {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface Song {
+  id: string;
+  title: string;
+  artist: string;
+  genre: string;
+  difficulty: Difficulty;
+  source: SongSource;
+  bpm: number;
+  duration: number;
+  /** Pitch class 0-11 (0 = C, 1 = C#, ..., 11 = B) */
+  baseKeyIndex: number;
+  mode: MusicalMode;
+  accentFrom: string;
+  accentTo: string;
+  description: string;
+  notes: MelodyNote[];
+  chords: ChordEvent[];
+  lyrics: LyricLine[];
+  /** Present when source === 'imported' */
+  audioUrl?: string;
+  audioBuffer?: AudioBuffer;
+}
+
+export interface SessionConfig {
+  song: Song;
+  /** Semitone shift from -6 to +6 */
+  semitoneShift: number;
+  /** Whether the synthesized melody guide plays softly during demo songs */
+  vocalGuide: boolean;
+  /** Volume of backing track (0..1) */
+  backingVolume: number;
+}
+
+export type PitchQuality = 'perfect' | 'good' | 'almost' | 'off' | 'silent';
+
+export interface PitchReading {
+  /** Detected frequency in Hz, or null when silent/unvoiced */
+  frequency: number | null;
+  /** Continuous MIDI value (can be fractional, e.g. 60.25), or null */
+  midi: number | null;
+  /** Signal clarity (0..1) */
+  clarity: number;
+  /** RMS microphone volume (0..1) */
+  volume: number;
+  /** Timestamp in ms */
+  timestamp: number;
+}
+
+export interface VoiceTrailPoint {
+  time: number;
+  midi: number;
+  quality: PitchQuality;
+}
+
+export interface TimelineBucket {
+  time: number;
+  accuracy: number; // 0..100
+}
+
+export interface ScoreSnapshot {
+  /** Overall 0 to 100 score */
+  score: number;
+  /** Current consecutive tuned frames/notes */
+  combo: number;
+  maxCombo: number;
+  perfectSamples: number;
+  goodSamples: number;
+  almostSamples: number;
+  offSamples: number;
+  totalActiveSamples: number;
+  /** Latest instant evaluation */
+  lastQuality: PitchQuality;
+  /** Signed cents error relative to target note (negative = flat, positive = sharp) */
+  lastCentsError: number | null;
+  /** Current active target MIDI (transposed), if any */
+  activeTargetMidi: number | null;
+  /** Accuracy over time buckets for final graph */
+  timeline: TimelineBucket[];
+}
+
+export interface SongResult {
+  song: Song;
+  semitoneShift: number;
+  snapshot: ScoreSnapshot;
+  completedAt: number;
+}

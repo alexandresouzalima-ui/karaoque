@@ -1,0 +1,357 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  X,
+  Play,
+  Volume2,
+  Mic,
+  MicOff,
+  Minus,
+  Plus,
+  Music,
+  FileText,
+  Headphones,
+} from 'lucide-react';
+import { SessionConfig, Song } from '../types/karaoke';
+import {
+  formatDuration,
+  formatKeyName,
+  formatSemitoneShift,
+  midiToNoteName,
+  previewKeyTone,
+} from '../utils/musicTheory';
+import { MicrophonePitchDetector } from '../audio/pitchDetector';
+
+interface SongSetupModalProps {
+  song: Song;
+  initialShift?: number;
+  onClose: () => void;
+  onStart: (config: SessionConfig) => void;
+}
+
+export function SongSetupModal({
+  song,
+  initialShift = 0,
+  onClose,
+  onStart,
+}: SongSetupModalProps) {
+  const [semitoneShift, setSemitoneShift] = useState(initialShift);
+  const [vocalGuide, setVocalGuide] = useState(song.source === 'demo');
+  const [backingVolume, setBackingVolume] = useState(0.75);
+
+  // Quick microphone test state
+  const [micTesting, setMicTesting] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
+  const [micVolume, setMicVolume] = useState(0);
+  const [micNoteLabel, setMicNoteLabel] = useState<string | null>(null);
+  const [micHz, setMicHz] = useState<number | null>(null);
+
+  const detectorRef = useRef<MicrophonePitchDetector | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  const stopMicTest = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (detectorRef.current) {
+      detectorRef.current.stop();
+      detectorRef.current = null;
+    }
+    setMicTesting(false);
+    setMicVolume(0);
+    setMicNoteLabel(null);
+    setMicHz(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      stopMicTest();
+    };
+  }, []);
+
+  const toggleMicTest = async () => {
+    if (micTesting) {
+      stopMicTest();
+      return;
+    }
+    setMicError(null);
+    const detector = new MicrophonePitchDetector();
+    try {
+      await detector.start();
+      detectorRef.current = detector;
+      setMicTesting(true);
+
+      const loop = () => {
+        if (!detectorRef.current) return;
+        const reading = detectorRef.current.sample();
+        setMicVolume(reading.volume);
+        if (reading.midi !== null && reading.frequency !== null) {
+          setMicNoteLabel(midiToNoteName(reading.midi, true));
+          setMicHz(Math.round(reading.frequency));
+        } else {
+          setMicNoteLabel(null);
+          setMicHz(null);
+        }
+        rafRef.current = requestAnimationFrame(loop);
+      };
+      rafRef.current = requestAnimationFrame(loop);
+    } catch (err) {
+      setMicError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível acessar o microfone. Verifique as permissões do navegador.',
+      );
+      detector.stop();
+    }
+  };
+
+  const handlePreviewTone = () => {
+    const firstMidi = song.notes[0]?.midi ?? 60 + song.baseKeyIndex;
+    previewKeyTone(firstMidi, song.mode, semitoneShift);
+  };
+
+  const handleStart = () => {
+    stopMicTest();
+    onStart({
+      song,
+      semitoneShift,
+      vocalGuide,
+      backingVolume,
+    });
+  };
+
+  const transposedKeyLabel = formatKeyName(song.baseKeyIndex + semitoneShift, song.mode);
+  const originalKeyLabel = formatKeyName(song.baseKeyIndex, song.mode);
+
+  return (
+    <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+      <div className="modal-card modal-setup">
+        <div
+          className="modal-banner"
+          style={{
+            background: `linear-gradient(135deg, ${song.accentFrom}, ${song.accentTo})`,
+          }}
+        >
+          <div>
+            <span className="badge-glass">
+              {song.source === 'imported' ? 'Faixa Importada' : song.genre} •{' '}
+              {formatDuration(song.duration)}
+            </span>
+            <h2 id="setup-title" className="modal-title">
+              {song.title}
+            </h2>
+            <p className="modal-subtitle">{song.artist}</p>
+          </div>
+          <button type="button" className="icon-close-btn" onClick={onClose} aria-label="Fechar">
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="modal-body setup-grid">
+          {/* Left column: Key selector + audio + mic test */}
+          <div className="setup-column">
+            <div className="setup-panel">
+              <div className="panel-header">
+                <span className="panel-title">
+                  <Music size={17} />
+                  Seletor de Tom (Transposição)
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs"
+                  onClick={handlePreviewTone}
+                >
+                  <Volume2 size={14} />
+                  <span>Ouvir tom</span>
+                </button>
+              </div>
+
+              <div className="key-display-box">
+                <div className="key-main">{transposedKeyLabel}</div>
+                <div className="key-sub">
+                  {semitoneShift === 0
+                    ? `Tom original da música`
+                    : `Original: ${originalKeyLabel} • Ajuste: ${formatSemitoneShift(semitoneShift)}`}
+                </div>
+              </div>
+
+              <div className="transpose-controls">
+                <button
+                  type="button"
+                  className="transpose-step-btn"
+                  disabled={semitoneShift <= -6}
+                  onClick={() => setSemitoneShift((s) => Math.max(-6, s - 1))}
+                  aria-label="Baixar 1 semitom"
+                >
+                  <Minus size={18} />
+                </button>
+
+                <div className="transpose-slider-wrap">
+                  <input
+                    type="range"
+                    min={-6}
+                    max={6}
+                    step={1}
+                    value={semitoneShift}
+                    onChange={(e) => setSemitoneShift(Number(e.target.value))}
+                    className="range-slider"
+                    aria-label="Semitons de transposição"
+                  />
+                  <div className="transpose-ticks">
+                    <span>-6</span>
+                    <span>-3</span>
+                    <span>0</span>
+                    <span>+3</span>
+                    <span>+6</span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="transpose-step-btn"
+                  disabled={semitoneShift >= 6}
+                  onClick={() => setSemitoneShift((s) => Math.min(6, s + 1))}
+                  aria-label="Subir 1 semitom"
+                >
+                  <Plus size={18} />
+                </button>
+              </div>
+
+              <div className="transpose-presets">
+                <button
+                  type="button"
+                  className={`preset-pill ${semitoneShift === -3 ? 'active' : ''}`}
+                  onClick={() => setSemitoneShift(-3)}
+                >
+                  Grave (-3)
+                </button>
+                <button
+                  type="button"
+                  className={`preset-pill ${semitoneShift === 0 ? 'active' : ''}`}
+                  onClick={() => setSemitoneShift(0)}
+                >
+                  Original (0)
+                </button>
+                <button
+                  type="button"
+                  className={`preset-pill ${semitoneShift === 3 ? 'active' : ''}`}
+                  onClick={() => setSemitoneShift(3)}
+                >
+                  Agudo (+3)
+                </button>
+              </div>
+            </div>
+
+            <div className="setup-panel">
+              <div className="panel-header">
+                <span className="panel-title">
+                  <Headphones size={17} />
+                  Acompanhamento & Microfone
+                </span>
+              </div>
+
+              {song.source === 'demo' && (
+                <label className="toggle-row">
+                  <div>
+                    <div className="toggle-label">Guia vocal (melodia suave)</div>
+                    <div className="toggle-hint">Ajuda a achar a entrada e a nota certa</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={vocalGuide}
+                    onChange={(e) => setVocalGuide(e.target.checked)}
+                    className="toggle-switch"
+                  />
+                </label>
+              )}
+
+              <div className="volume-row">
+                <span>Volume da base ({Math.round(backingVolume * 100)}%)</span>
+                <input
+                  type="range"
+                  min={0.15}
+                  max={1}
+                  step={0.05}
+                  value={backingVolume}
+                  onChange={(e) => setBackingVolume(Number(e.target.value))}
+                  className="range-slider"
+                />
+              </div>
+
+              <div className="mic-test-box">
+                <button
+                  type="button"
+                  className={`btn btn-sm ${micTesting ? 'btn-danger' : 'btn-secondary'}`}
+                  onClick={toggleMicTest}
+                >
+                  {micTesting ? <MicOff size={15} /> : <Mic size={15} />}
+                  <span>{micTesting ? 'Parar teste' : 'Testar microfone'}</span>
+                </button>
+
+                <div className="mic-test-readout">
+                  {micTesting ? (
+                    <>
+                      <div className="mic-meter-track">
+                        <div
+                          className="mic-meter-fill"
+                          style={{ width: `${Math.min(100, Math.round(micVolume * 100))}%` }}
+                        />
+                      </div>
+                      <span className="mic-note-readout">
+                        {micNoteLabel ? `${micNoteLabel} • ${micHz} Hz` : 'Cante ou diga "Aaaah"...'}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="mic-hint-text">
+                      Dica: use fones de ouvido se puder para pontuação ainda mais precisa.
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {micError && <p className="error-text">{micError}</p>}
+            </div>
+          </div>
+
+          {/* Right column: Lyrics preview */}
+          <div className="setup-column">
+            <div className="setup-panel lyrics-preview-panel">
+              <div className="panel-header">
+                <span className="panel-title">
+                  <FileText size={17} />
+                  Letra & Melodia ({song.lyrics.length} versos)
+                </span>
+                <span className="mono-chip">{song.notes.length} notas</span>
+              </div>
+
+              <div className="lyrics-preview-list">
+                {song.lyrics.length > 0 ? (
+                  song.lyrics.map((line, idx) => (
+                    <div key={idx} className="lyrics-preview-item">
+                      <span className="lyrics-time">{formatDuration(line.start)}</span>
+                      <span className="lyrics-text">{line.text}</span>
+                    </div>
+                  ))
+                ) : (
+                  <p className="lyrics-empty">
+                    Esta música não possui letra sincronizada — siga as barras de pitch na tela!
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="modal-footer">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Voltar à galeria
+          </button>
+          <button type="button" className="btn btn-primary btn-lg" onClick={handleStart}>
+            <Play size={18} />
+            <span>Começar a Cantar</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
