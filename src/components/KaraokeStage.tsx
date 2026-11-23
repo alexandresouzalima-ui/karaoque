@@ -319,10 +319,10 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
       return { text: 'Muito bom!', cls: 'good' };
     }
     if (snapshot.lastCentsError !== null) {
-      if (snapshot.lastCentsError < -48) {
+      if (snapshot.lastCentsError < -90) {
         return { text: '↑ Suba um pouco', cls: 'almost' };
       }
-      if (snapshot.lastCentsError > 48) {
+      if (snapshot.lastCentsError > 90) {
         return { text: '↓ Desça um pouco', cls: 'almost' };
       }
     }
@@ -493,7 +493,7 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
               <span className="hide-mobile">Reiniciar</span>
             </button>
 
-            {song.source === 'demo' && (
+            {(song.source === 'demo' || song.onlineAudioMode === 'synth') && (
               <button
                 type="button"
                 className={`btn btn-sm ${vocalGuideOn ? 'btn-secondary' : 'btn-ghost'}`}

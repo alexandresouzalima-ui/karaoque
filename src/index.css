@@ -1932,3 +1932,552 @@ button {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== FAVORITES SHELF & CARD HEART ==================== */
+.favorites-shelf {
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(20, 24, 48, 0.72);
+  border: 1px solid rgba(255, 46, 147, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.shelf-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.shelf-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 700;
+  font-size: 0.96rem;
+  color: #f9a8d4;
+}
+
+.shelf-scroll {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.shelf-pill-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  text-align: left;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.shelf-pill-card:hover {
+  border-color: var(--pink);
+  transform: translateY(-2px);
+}
+
+.shelf-dot {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.shelf-pill-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.shelf-pill-info strong {
+  font-size: 0.85rem;
+  color: var(--text-1);
+}
+
+.shelf-pill-info span {
+  font-size: 0.74rem;
+  color: var(--text-3);
+}
+
+.tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tab-online.active {
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.3), rgba(139, 92, 246, 0.35));
+  color: #fff;
+}
+
+.card-top-right-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-fav-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(7, 8, 17, 0.5);
+  color: #e2e8f0;
+  display: grid;
+  place-items: center;
+  transition: transform 0.14s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.card-fav-btn:hover {
+  transform: scale(1.08);
+  background: rgba(255, 46, 147, 0.45);
+  color: #fff;
+}
+
+.card-fav-btn.is-fav {
+  background: rgba(255, 46, 147, 0.88);
+  border-color: #ff2e93;
+  color: #fff;
+}
+
+.song-card-bottom-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.song-card-bottom-badges .song-card-key-badge {
+  margin-top: 0;
+}
+
+.plays-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: rgba(245, 158, 11, 0.85);
+  color: #090b18;
+}
+
+/* ==================== ONLINE MUSIC DATABASE ==================== */
+.online-db-section {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.online-search-card {
+  padding: 20px;
+  border-radius: 20px;
+  background: linear-gradient(145deg, rgba(16, 23, 52, 0.92), rgba(11, 14, 30, 0.96));
+  border: 1px solid rgba(34, 211, 238, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.online-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.2rem;
+  color: var(--cyan);
+}
+
+.online-subtitle {
+  font-size: 0.86rem;
+  color: var(--text-2);
+  margin-top: 4px;
+}
+
+.online-search-form {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.online-search-input-wrap {
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 13px;
+  background: var(--bg-0);
+  border: 1px solid var(--border-bright);
+  color: var(--text-3);
+}
+
+.online-search-input-wrap input {
+  width: 100%;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-1);
+  font-size: 0.95rem;
+}
+
+.quick-chips-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.quick-chips-label {
+  font-size: 0.78rem;
+  color: var(--text-3);
+}
+
+.quick-search-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-2);
+  font-size: 0.78rem;
+  font-weight: 600;
+  transition: all 0.14s ease;
+}
+
+.quick-search-chip:hover {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.online-banner {
+  min-height: 112px;
+}
+
+.online-banner-bottom {
+  margin-top: 14px;
+}
+
+.badge-audio {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  backdrop-filter: blur(8px);
+}
+
+.audio-badge-full {
+  background: rgba(16, 185, 129, 0.85);
+  color: #04130d;
+}
+
+.audio-badge-preview {
+  background: rgba(34, 211, 238, 0.85);
+  color: #05131c;
+}
+
+.audio-badge-synth {
+  background: rgba(139, 92, 246, 0.82);
+  color: #fff;
+}
+
+/* ==================== SCORE MEME CARD ==================== */
+.meme-card {
+  border-radius: 20px;
+  padding: 18px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.meme-card-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.meme-tag {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(7, 8, 17, 0.52);
+  color: #fff;
+}
+
+.meme-shuffle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(7, 8, 17, 0.42);
+  color: #fff;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.meme-shuffle-btn:hover {
+  background: rgba(7, 8, 17, 0.68);
+}
+
+.meme-frame {
+  padding: 18px 16px;
+  border-radius: 14px;
+  background: rgba(7, 8, 17, 0.56);
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.meme-caption-top,
+.meme-caption-bottom {
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 800;
+  font-size: clamp(1rem, 2.6vw, 1.35rem);
+  letter-spacing: 0.02em;
+  color: #ffffff;
+  text-transform: uppercase;
+  text-shadow:
+    0 2px 0 #000,
+    0 -2px 0 #000,
+    2px 0 0 #000,
+    -2px 0 0 #000,
+    0 4px 14px rgba(0, 0, 0, 0.75);
+}
+
+.meme-emoji-stage {
+  font-size: 3.1rem;
+  line-height: 1.1;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));
+}
+
+.meme-reaction {
+  text-align: center;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #fff;
+}
+
+/* ==================== RANKING PROMPT & LEADERBOARD ==================== */
+.ranking-prompt-card {
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: rgba(139, 92, 246, 0.12);
+  border: 1px solid rgba(167, 139, 250, 0.4);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ranking-prompt-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ranking-prompt-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.ranking-prompt-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ranking-name-input {
+  flex: 1;
+  min-width: 200px;
+  padding: 10px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--border-bright);
+  background: var(--bg-0);
+  color: var(--text-1);
+  outline: none;
+}
+
+.ranking-name-input:focus {
+  border-color: var(--cyan);
+}
+
+.ranking-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ranking-section-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.mini-tab-group {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-0);
+  border: 1px solid var(--border);
+  gap: 3px;
+}
+
+.mini-tab {
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.mini-tab.active {
+  background: rgba(139, 92, 246, 0.3);
+  color: #fff;
+}
+
+.modal-ranking {
+  max-width: 680px;
+}
+
+.ranking-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ranking-filter-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ranking-select-field {
+  flex: 1;
+  min-width: 220px;
+}
+
+.ranking-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ranking-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--border);
+}
+
+.ranking-top-1 {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.38);
+}
+
+.ranking-top-2 {
+  background: rgba(203, 213, 225, 0.08);
+  border-color: rgba(203, 213, 225, 0.28);
+}
+
+.ranking-top-3 {
+  background: rgba(249, 115, 22, 0.09);
+  border-color: rgba(249, 115, 22, 0.3);
+}
+
+.ranking-highlight {
+  box-shadow: 0 0 0 2px var(--cyan);
+}
+
+.ranking-pos {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.15rem;
+  font-weight: 800;
+  min-width: 34px;
+  text-align: center;
+}
+
+.ranking-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ranking-player {
+  font-size: 0.94rem;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ranking-song {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.76rem;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ranking-score-col {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.ranking-grade {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 0.8rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: rgba(34, 211, 238, 0.16);
+  color: var(--cyan);
+}
+
+.ranking-score {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.94rem;
+  color: #fff;
+}

@@ -1,12 +1,26 @@
-import { useEffect, useState } from 'react';
-import { RotateCcw, Sliders, Music2, Trophy, Flame, Award } from 'lucide-react';
-import { SongResult } from '../types/karaoke';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  RotateCcw,
+  Sliders,
+  Music2,
+  Trophy,
+  Flame,
+  Award,
+  UserPlus,
+  X,
+  Shuffle,
+  CheckCircle2,
+} from 'lucide-react';
+import { RankingEntry, SongResult } from '../types/karaoke';
 import { getScoreRank } from '../audio/scoringEngine';
+import { getMemesForScore } from '../data/scoreMemes';
 import { formatKeyName, formatSemitoneShift } from '../utils/musicTheory';
 
 interface ResultsScreenProps {
   result: SongResult;
   bestScore: number;
+  ranking: RankingEntry[];
+  onSaveRanking: (playerName: string) => string;
   onReplay: () => void;
   onChangeKey: () => void;
   onBackToGallery: () => void;
@@ -15,6 +29,8 @@ interface ResultsScreenProps {
 export function ResultsScreen({
   result,
   bestScore,
+  ranking,
+  onSaveRanking,
   onReplay,
   onChangeKey,
   onBackToGallery,
@@ -22,6 +38,21 @@ export function ResultsScreen({
   const { song, semitoneShift, snapshot } = result;
   const targetScore = snapshot.score;
   const [animatedScore, setAnimatedScore] = useState(0);
+
+  // Meme state (pick random meme for this score tier, allow cycling!)
+  const memesForTier = useMemo(() => getMemesForScore(targetScore), [targetScore]);
+  const [memeIndex, setMemeIndex] = useState(() =>
+    Math.floor(Math.random() * Math.max(1, memesForTier.length)),
+  );
+  const currentMeme = memesForTier[memeIndex % memesForTier.length];
+
+  // Ranking entry prompt (save name or dismiss!)
+  const [playerName, setPlayerName] = useState('');
+  const [rankingPromptStatus, setRankingPromptStatus] = useState<'prompt' | 'saved' | 'dismissed'>(
+    'prompt',
+  );
+  const [savedEntryId, setSavedEntryId] = useState<string | null>(null);
+  const [rankingScope, setRankingScope] = useState<'song' | 'all'>('song');
 
   useEffect(() => {
     let raf = 0;
@@ -48,6 +79,25 @@ export function ResultsScreen({
   const circumference = 2 * Math.PI * 64;
   const strokeDashoffset = circumference * (1 - animatedScore / 100);
 
+  const displayedRanking = useMemo(() => {
+    const base =
+      rankingScope === 'song'
+        ? ranking.filter((r) => r.songId === song.id)
+        : ranking;
+    return [...base]
+      .sort((a, b) => b.score - a.score || b.createdAt - a.createdAt)
+      .slice(0, 8);
+  }, [ranking, rankingScope, song.id]);
+
+  const handleSubmitRanking = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = playerName.trim();
+    if (!trimmed) return;
+    const entryId = onSaveRanking(trimmed);
+    setSavedEntryId(entryId);
+    setRankingPromptStatus('saved');
+  };
+
   return (
     <main className="results-page">
       <div className="results-card">
@@ -66,6 +116,7 @@ export function ResultsScreen({
         </div>
 
         <div className="results-body">
+          {/* Score ring + Rank */}
           <div className="results-hero-grid">
             <div className="score-ring-wrap">
               <svg viewBox="0 0 160 160" className="score-ring-svg">
@@ -117,13 +168,151 @@ export function ResultsScreen({
                 <div className="kpi-box">
                   <Award size={16} />
                   <div>
-                    <span className="kpi-label">Precisão Boa/Perfeita</span>
+                    <span className="kpi-label">No Tom</span>
                     <strong>{perfectPct + goodPct}%</strong>
                   </div>
                 </div>
               </div>
             </div>
           </div>
+
+          {/* Meme Card for the score! */}
+          <div
+            className="meme-card"
+            style={{
+              background: `linear-gradient(135deg, ${currentMeme.bgFrom}, ${currentMeme.bgTo})`,
+            }}
+          >
+            <div className="meme-card-top-bar">
+              <span className="meme-tag">{currentMeme.tag}</span>
+              {memesForTier.length > 1 && (
+                <button
+                  type="button"
+                  className="meme-shuffle-btn"
+                  onClick={() => setMemeIndex((i) => (i + 1) % memesForTier.length)}
+                >
+                  <Shuffle size={13} />
+                  <span>Outro meme</span>
+                </button>
+              )}
+            </div>
+
+            <div className="meme-frame">
+              <div className="meme-caption-top">{currentMeme.topText}</div>
+              <div className="meme-emoji-stage" aria-hidden="true">
+                {currentMeme.emoji}
+              </div>
+              <div className="meme-caption-bottom">{currentMeme.bottomText}</div>
+            </div>
+
+            <p className="meme-reaction">{currentMeme.reaction}</p>
+          </div>
+
+          {/* Save to Ranking prompt (with optional dismiss!) */}
+          {rankingPromptStatus === 'prompt' && (
+            <form className="ranking-prompt-card" onSubmit={handleSubmitRanking}>
+              <div className="ranking-prompt-header">
+                <div className="ranking-prompt-title">
+                  <UserPlus size={18} />
+                  <span>Quer registrar sua nota no Ranking?</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs"
+                  onClick={() => setRankingPromptStatus('dismissed')}
+                >
+                  <X size={14} />
+                  <span>Dispensar</span>
+                </button>
+              </div>
+              <div className="ranking-prompt-controls">
+                <input
+                  type="text"
+                  maxLength={28}
+                  placeholder="Digite seu nome ou apelido..."
+                  value={playerName}
+                  onChange={(e) => setPlayerName(e.target.value)}
+                  className="ranking-name-input"
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-sm"
+                  disabled={!playerName.trim()}
+                >
+                  <Trophy size={15} />
+                  <span>Salvar no Ranking</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setRankingPromptStatus('dismissed')}
+                >
+                  Não colocar nome
+                </button>
+              </div>
+            </form>
+          )}
+
+          {rankingPromptStatus === 'saved' && (
+            <div className="mic-ready-banner">
+              <CheckCircle2 size={18} />
+              <span>Sua nota foi salva no Ranking! Confira sua posição abaixo.</span>
+            </div>
+          )}
+
+          {/* Leaderboard preview right on Results screen */}
+          {ranking.length > 0 && (
+            <div className="results-section">
+              <div className="ranking-section-head">
+                <h3>
+                  <Trophy size={15} /> Ranking {rankingScope === 'song' ? 'desta Música' : 'Geral'}
+                </h3>
+                <div className="mini-tab-group">
+                  <button
+                    type="button"
+                    className={`mini-tab ${rankingScope === 'song' ? 'active' : ''}`}
+                    onClick={() => setRankingScope('song')}
+                  >
+                    Desta música
+                  </button>
+                  <button
+                    type="button"
+                    className={`mini-tab ${rankingScope === 'all' ? 'active' : ''}`}
+                    onClick={() => setRankingScope('all')}
+                  >
+                    Geral
+                  </button>
+                </div>
+              </div>
+
+              {displayedRanking.length === 0 ? (
+                <p className="lyrics-empty">
+                  Ninguém entrou no ranking desta música ainda. Seja o(a) primeiro(a)!
+                </p>
+              ) : (
+                <div className="ranking-list">
+                  {displayedRanking.map((entry, idx) => (
+                    <div
+                      key={entry.id}
+                      className={`ranking-row ${entry.id === savedEntryId ? 'ranking-highlight' : ''} ${idx < 3 ? `ranking-top-${idx + 1}` : ''}`}
+                    >
+                      <span className="ranking-pos">
+                        {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}
+                      </span>
+                      <div className="ranking-info">
+                        <strong className="ranking-player">{entry.playerName}</strong>
+                        <span className="ranking-song">{entry.songTitle}</span>
+                      </div>
+                      <div className="ranking-score-col">
+                        <span className="ranking-grade">{entry.grade}</span>
+                        <strong className="ranking-score">{entry.score}/100</strong>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Accuracy distribution */}
           <div className="results-section">
@@ -176,9 +365,9 @@ export function ResultsScreen({
                       style={{
                         height: `${Math.max(8, bucket.accuracy)}%`,
                         background:
-                          bucket.accuracy >= 80
+                          bucket.accuracy >= 75
                             ? '#22d3ee'
-                            : bucket.accuracy >= 55
+                            : bucket.accuracy >= 48
                               ? '#a78bfa'
                               : '#fb7185',
                       }}

@@ -1,0 +1,70 @@
+import { RankingEntry, Song } from '../types/karaoke';
+
+const BEST_SCORES_KEY = 'karaoque_best_scores_v1';
+const FAVORITES_KEY = 'karaoque_favorites_v1';
+const PLAY_COUNTS_KEY = 'karaoque_play_counts_v1';
+const RANKING_KEY = 'karaoque_ranking_v1';
+const SAVED_ONLINE_SONGS_KEY = 'karaoque_saved_online_songs_v1';
+
+function safeReadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function safeWriteJson<T>(key: string, value: T): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore quota/private mode errors
+  }
+}
+
+export function loadBestScores(): Record<string, number> {
+  return safeReadJson<Record<string, number>>(BEST_SCORES_KEY, {});
+}
+
+export function saveBestScores(scores: Record<string, number>): void {
+  safeWriteJson(BEST_SCORES_KEY, scores);
+}
+
+export function loadFavoriteIds(): string[] {
+  return safeReadJson<string[]>(FAVORITES_KEY, []);
+}
+
+export function saveFavoriteIds(ids: string[]): void {
+  safeWriteJson(FAVORITES_KEY, ids);
+}
+
+export function loadPlayCounts(): Record<string, number> {
+  return safeReadJson<Record<string, number>>(PLAY_COUNTS_KEY, {});
+}
+
+export function savePlayCounts(counts: Record<string, number>): void {
+  safeWriteJson(PLAY_COUNTS_KEY, counts);
+}
+
+export function loadRanking(): RankingEntry[] {
+  return safeReadJson<RankingEntry[]>(RANKING_KEY, []);
+}
+
+export function saveRanking(entries: RankingEntry[]): void {
+  safeWriteJson(RANKING_KEY, entries);
+}
+
+export function loadSavedOnlineSongs(): Song[] {
+  return safeReadJson<Song[]>(SAVED_ONLINE_SONGS_KEY, []);
+}
+
+export function saveOnlineSongs(songs: Song[]): void {
+  // Strip any non-serializable AudioBuffer just in case
+  const serializable = songs.map((s) => {
+    const { audioBuffer: _ignored, ...rest } = s;
+    return rest;
+  });
+  safeWriteJson(SAVED_ONLINE_SONGS_KEY, serializable);
+}

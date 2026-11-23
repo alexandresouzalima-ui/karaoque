@@ -7,13 +7,19 @@ import {
 } from '../types/karaoke';
 import { centsDiffOctaveInvariant } from '../utils/musicTheory';
 
-const PERFECT_CENTS = 48;
-const GOOD_CENTS = 92;
-const ALMOST_CENTS = 155;
+/**
+ * Fun / Karaoke-friendly pitch tolerances (relaxed for enjoyable social singing):
+ * - <= 90 cents (~0.9 semitone): Perfect!
+ * - <= 170 cents (~1.7 semitones): Good!
+ * - <= 280 cents (~2.8 semitones): Almost!
+ */
+export const PERFECT_CENTS = 90;
+export const GOOD_CENTS = 170;
+export const ALMOST_CENTS = 280;
 
 /**
  * Evaluates live vocal pitch frames against transposed song melody notes
- * and computes a smooth, fair 0–100 score.
+ * and computes a fun, generous 0–100 score.
  */
 export class KaraokeScoringEngine {
   private notes: MelodyNote[];
@@ -21,6 +27,7 @@ export class KaraokeScoringEngine {
 
   private weightedScoreSum = 0;
   private totalActiveSamples = 0;
+  private voicedActiveSamples = 0;
   private perfectSamples = 0;
   private goodSamples = 0;
   private almostSamples = 0;
@@ -44,6 +51,7 @@ export class KaraokeScoringEngine {
   reset(): void {
     this.weightedScoreSum = 0;
     this.totalActiveSamples = 0;
+    this.voicedActiveSamples = 0;
     this.perfectSamples = 0;
     this.goodSamples = 0;
     this.almostSamples = 0;
@@ -57,10 +65,11 @@ export class KaraokeScoringEngine {
   }
 
   findActiveNote(songTime: number): MelodyNote | null {
-    // Grace margin of 0.06s on note onset so singer isn't punished for human reaction time
+    // Generous 0.10s onset grace margin so natural vocal attack & breathing aren't penalized
     for (let i = 0; i < this.notes.length; i++) {
       const n = this.notes[i];
-      if (songTime >= n.start + 0.06 && songTime <= n.start + n.duration) {
+      const onset = Math.min(n.start + 0.1, n.start + n.duration * 0.35);
+      if (songTime >= onset && songTime <= n.start + n.duration) {
         return n;
       }
     }
@@ -89,6 +98,7 @@ export class KaraokeScoringEngine {
     let centsError: number | null = null;
 
     if (reading.midi !== null) {
+      this.voicedActiveSamples += 1;
       centsError = centsDiffOctaveInvariant(reading.midi, targetMidi);
       const absCents = Math.abs(centsError);
 
@@ -100,24 +110,31 @@ export class KaraokeScoringEngine {
       } else if (absCents <= GOOD_CENTS) {
         quality = 'good';
         const ratio = (absCents - PERFECT_CENTS) / (GOOD_CENTS - PERFECT_CENTS);
-        frameWeight = 1.0 - ratio * 0.28; // 1.0 -> 0.72
+        frameWeight = 1.0 - ratio * 0.16; // 1.0 -> 0.84
         this.goodSamples += 1;
         this.combo += 1;
       } else if (absCents <= ALMOST_CENTS) {
         quality = 'almost';
         const ratio = (absCents - GOOD_CENTS) / (ALMOST_CENTS - GOOD_CENTS);
-        frameWeight = 0.65 - ratio * 0.35; // 0.65 -> 0.30
+        frameWeight = 0.80 - ratio * 0.25; // 0.80 -> 0.55
         this.almostSamples += 1;
-        this.combo = Math.max(0, Math.floor(this.combo * 0.5));
+        this.combo = Math.max(0, Math.floor(this.combo * 0.75));
       } else {
         quality = 'off';
-        frameWeight = 0.05;
+        // Still reward vocal participation so casual singers get fun scores
+        frameWeight = 0.28;
         this.offSamples += 1;
         this.combo = 0;
       }
+    } else if (reading.volume > 0.08) {
+      // Unvoiced consonant/breath while singing: gentle partial credit
+      this.voicedActiveSamples += 1;
+      quality = 'almost';
+      frameWeight = 0.45;
+      this.almostSamples += 1;
     } else {
       quality = 'off';
-      frameWeight = 0;
+      frameWeight = 0.04;
       this.offSamples += 1;
       this.combo = 0;
     }
@@ -140,18 +157,26 @@ export class KaraokeScoringEngine {
   }
 
   getSnapshot(): ScoreSnapshot {
-    const rawScore =
-      this.totalActiveSamples > 0
-        ? (this.weightedScoreSum / this.totalActiveSamples) * 100
-        : 0;
-
-    const score = Math.max(0, Math.min(100, Math.round(rawScore)));
+    let score = 0;
+    if (this.totalActiveSamples > 0 && this.voicedActiveSamples > 0) {
+      const linearRatio = Math.max(
+        0,
+        Math.min(1, this.weightedScoreSum / this.totalActiveSamples),
+      );
+      // Friendly karaoke boost curve: keeps silence low while rewarding active singing with higher scores
+      const boosted = Math.pow(linearRatio, 0.72);
+      const comboBonus = Math.min(0.05, this.maxCombo * 0.0008);
+      score = Math.max(0, Math.min(100, Math.round((boosted + comboBonus) * 100)));
+    }
 
     const timeline: TimelineBucket[] = [...this.bucketSums.entries()]
       .sort((a, b) => a[0] - b[0])
       .map(([idx, data]) => ({
         time: idx * this.bucketSizeSec,
-        accuracy: data.count > 0 ? Math.round((data.sum / data.count) * 100) : 0,
+        accuracy:
+          data.count > 0
+            ? Math.min(100, Math.round(Math.pow(data.sum / data.count, 0.75) * 100))
+            : 0,
       }));
 
     return {
@@ -177,12 +202,12 @@ export function getScoreRank(score: number): {
   color: string;
   message: string;
 } {
-  if (score >= 92) {
+  if (score >= 93) {
     return {
       grade: 'S+',
-      label: 'Afinação de Estúdio',
+      label: 'Lenda do Karaokê',
       color: '#22d3ee',
-      message: 'Incrível! Você cravou praticamente todas as notas no tom exato.',
+      message: 'Incrível! Afinação digna de palco principal e chuva de aplausos.',
     };
   }
   if (score >= 82) {
@@ -190,37 +215,37 @@ export function getScoreRank(score: number): {
       grade: 'S',
       label: 'Estrela do Palco',
       color: '#34d399',
-      message: 'Apresentação brilhante! Afinação super firme e consistente.',
+      message: 'Apresentação brilhante! Pode puxar a próxima música da noite.',
     };
   }
-  if (score >= 70) {
+  if (score >= 68) {
     return {
       grade: 'A',
       label: 'Mandou Muito Bem',
       color: '#a78bfa',
-      message: 'Ótima performance! Pequenos ajustes e você chega na nota máxima.',
+      message: 'Ótima performance! Energia lá em cima e afinação muito gostosa de ouvir.',
     };
   }
-  if (score >= 55) {
+  if (score >= 48) {
     return {
       grade: 'B',
-      label: 'No Caminho Certo',
+      label: 'Cantou com a Alma',
       color: '#fbbf24',
-      message: 'Bom trabalho! Experimente ajustar o tom (+/- semitons) para ficar ainda mais confortável.',
+      message: 'Super divertido! Testar subir ou descer o tom pode deixar sua voz ainda mais solta.',
     };
   }
-  if (score >= 35) {
+  if (score >= 22) {
     return {
       grade: 'C',
-      label: 'Aquecendo a Voz',
+      label: 'Aquecendo os Motores',
       color: '#fb923c',
-      message: 'Dica: ative o Guia Vocal e teste mudar o tom antes de começar.',
+      message: 'Coragem nota 100! Ative o Guia Vocal e bora pra revanche.',
     };
   }
   return {
     grade: 'D',
-    label: 'Valeu a Coragem!',
+    label: 'Modo Mímico?',
     color: '#f43f5e',
-    message: 'Confira se o microfone está captando bem sua voz e tente de novo!',
+    message: 'Confira no Teste de Microfone se o áudio está captando bem sua voz e tente de novo!',
   };
 }

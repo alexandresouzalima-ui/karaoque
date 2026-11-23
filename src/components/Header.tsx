@@ -1,9 +1,11 @@
-import { Mic2, Upload, Mic, CheckCircle2 } from 'lucide-react';
+import { Mic2, Upload, Mic, CheckCircle2, Trophy } from 'lucide-react';
 
 interface HeaderProps {
   onGoHome: () => void;
   onOpenImport: () => void;
   onOpenMicTest: () => void;
+  onOpenRanking: () => void;
+  rankingCount: number;
   micVerified: boolean;
   showImportButton: boolean;
 }
@@ -12,6 +14,8 @@ export function Header({
   onGoHome,
   onOpenImport,
   onOpenMicTest,
+  onOpenRanking,
+  rankingCount,
   micVerified,
   showImportButton,
 }: HeaderProps) {
@@ -31,13 +35,20 @@ export function Header({
         </button>
 
         <div className="header-actions">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenRanking}>
+            <Trophy size={15} />
+            <span>Ranking{rankingCount > 0 ? ` (${rankingCount})` : ''}</span>
+          </button>
+
           <button
             type="button"
             className={`btn btn-sm ${micVerified ? 'btn-verified' : 'btn-secondary'}`}
             onClick={onOpenMicTest}
           >
             {micVerified ? <CheckCircle2 size={15} /> : <Mic size={15} />}
-            <span>{micVerified ? 'Microfone OK' : 'Testar Microfone'}</span>
+            <span className="hide-mobile">
+              {micVerified ? 'Microfone OK' : 'Testar Microfone'}
+            </span>
           </button>
 
           {showImportButton && (

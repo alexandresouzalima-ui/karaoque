@@ -9,10 +9,12 @@ export interface SongPlayerOptions {
 }
 
 /**
- * Dual-mode karaoke audio engine:
- * 1) Synthesized polyphonic backing track + optional vocal melody guide for Demo songs
- *    (full real-time transposition without changing tempo).
- * 2) AudioBufferSourceNode playback for Imported MP3/WAV songs with pitch-synced clock.
+ * Triple-mode karaoke audio engine:
+ * 1) Demo / Synth-backed songs: lookahead Web Audio polyphonic backing + optional vocal guide
+ *    with real-time pitch transposition at exact original BPM.
+ * 2) Imported local audio (MP3/WAV): AudioBufferSourceNode with pitch-synced clock.
+ * 3) Online catalog audio (Audius full stream / iTunes ad-free stream): fast HTMLAudioElement
+ *    streaming with pitch-shifted playbackRate and automatic Web Audio synth fallback on error.
  */
 export class SongPlayer {
   private ctx: AudioContext | null = null;
@@ -25,7 +27,7 @@ export class SongPlayer {
   private startCtxTime = 0;
   private pausedSongTime = 0;
 
-  // Demo synth scheduling state
+  // Demo/synth scheduling state
   private schedulerTimer: number | null = null;
   private nextNoteIdx = 0;
   private nextChordIdx = 0;
@@ -36,12 +38,19 @@ export class SongPlayer {
   private bufferSource: AudioBufferSourceNode | null = null;
   private playbackRate = 1;
 
+  // Online HTMLAudioElement streaming state
+  private audioEl: HTMLAudioElement | null = null;
+  private usingStreamAudio = false;
+
   constructor(options: SongPlayerOptions) {
     this.options = { ...options };
-    this.playbackRate =
-      options.song.source === 'imported'
-        ? Math.pow(2, options.semitoneShift / 12)
-        : 1;
+    const usesSampledAudio =
+      (options.song.source === 'imported' && Boolean(options.song.audioBuffer)) ||
+      (options.song.source === 'online' && Boolean(options.song.audioUrl));
+
+    this.playbackRate = usesSampledAudio
+      ? Math.pow(2, options.semitoneShift / 12)
+      : 1;
   }
 
   private ensureContext(): AudioContext {
@@ -78,8 +87,22 @@ export class SongPlayer {
     this.startCtxTime = ctx.currentTime - this.pausedSongTime / this.playbackRate;
 
     if (this.options.song.source === 'imported' && this.options.song.audioBuffer) {
+      this.usingStreamAudio = false;
       this.startImportedAudio(ctx, this.pausedSongTime);
+    } else if (this.options.song.source === 'online' && this.options.song.audioUrl) {
+      const started = await this.startOnlineAudioStream(
+        this.options.song.audioUrl,
+        this.pausedSongTime,
+      );
+      if (!started) {
+        // Seamless fallback to Web Audio harmonic backing so singing never fails
+        this.usingStreamAudio = false;
+        this.playbackRate = 1;
+        this.startCtxTime = ctx.currentTime - this.pausedSongTime;
+        this.startDemoScheduler(this.pausedSongTime);
+      }
     } else {
+      this.usingStreamAudio = false;
       this.startDemoScheduler(this.pausedSongTime);
     }
   }
@@ -88,6 +111,9 @@ export class SongPlayer {
     if (!this.isPlaying) return;
     this.pausedSongTime = this.getCurrentTime();
     this.isPlaying = false;
+    if (this.audioEl) {
+      this.audioEl.pause();
+    }
     this.stopSourcesOnly();
   }
 
@@ -99,6 +125,12 @@ export class SongPlayer {
 
   dispose(): void {
     this.stop();
+    if (this.audioEl) {
+      this.audioEl.pause();
+      this.audioEl.removeAttribute('src');
+      this.audioEl.load();
+      this.audioEl = null;
+    }
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;
@@ -121,6 +153,9 @@ export class SongPlayer {
 
   setBackingVolume(volume: number): void {
     this.options.backingVolume = Math.max(0, Math.min(1, volume));
+    if (this.audioEl) {
+      this.audioEl.volume = this.options.backingVolume;
+    }
     if (this.backingGain && this.ctx) {
       this.backingGain.gain.setTargetAtTime(
         this.options.backingVolume,
@@ -131,7 +166,13 @@ export class SongPlayer {
   }
 
   getCurrentTime(): number {
-    if (!this.isPlaying || !this.ctx) {
+    if (!this.isPlaying) {
+      return this.pausedSongTime;
+    }
+    if (this.usingStreamAudio && this.audioEl && !Number.isNaN(this.audioEl.currentTime)) {
+      return Math.max(0, this.audioEl.currentTime);
+    }
+    if (!this.ctx) {
       return this.pausedSongTime;
     }
     const elapsedReal = this.ctx.currentTime - this.startCtxTime;
@@ -142,10 +183,62 @@ export class SongPlayer {
     return this.isPlaying;
   }
 
+  private async startOnlineAudioStream(url: string, offsetSec: number): Promise<boolean> {
+    try {
+      if (!this.audioEl) {
+        const el = new Audio();
+        el.preload = 'auto';
+        el.src = url;
+        this.audioEl = el;
+      }
+
+      const el = this.audioEl;
+      el.volume = Math.max(0.05, Math.min(1, this.options.backingVolume));
+
+      // Apply musical transposition via playbackRate without pitch preservation
+      const pitchEl = el as HTMLAudioElement & {
+        preservesPitch?: boolean;
+        webkitPreservesPitch?: boolean;
+        mozPreservesPitch?: boolean;
+      };
+      if (this.options.semitoneShift !== 0) {
+        pitchEl.preservesPitch = false;
+        pitchEl.webkitPreservesPitch = false;
+        pitchEl.mozPreservesPitch = false;
+        el.playbackRate = this.playbackRate;
+      } else {
+        pitchEl.preservesPitch = true;
+        el.playbackRate = 1;
+      }
+
+      if (offsetSec > 0.05 && el.readyState >= 1) {
+        el.currentTime = offsetSec;
+      }
+
+      await el.play();
+      if (offsetSec > 0.05 && Math.abs(el.currentTime - offsetSec) > 0.4) {
+        try {
+          el.currentTime = offsetSec;
+        } catch {
+          // ignore seek error on unbuffered stream
+        }
+      }
+      this.usingStreamAudio = true;
+      return true;
+    } catch {
+      this.usingStreamAudio = false;
+      return false;
+    }
+  }
+
   private stopSourcesOnly(): void {
     if (this.schedulerTimer !== null) {
       window.clearInterval(this.schedulerTimer);
       this.schedulerTimer = null;
+    }
+
+    if (this.audioEl) {
+      this.audioEl.pause();
     }
 
     if (this.bufferSource) {
@@ -304,7 +397,6 @@ export class SongPlayer {
   ): void {
     if (!this.ctx || !this.backingGain) return;
 
-    // Warm electric-piano style chord voicing
     midiNotes.forEach((midi, idx) => {
       if (!this.ctx || !this.backingGain) return;
       const osc = this.ctx.createOscillator();
@@ -334,7 +426,6 @@ export class SongPlayer {
       osc.stop(ctxStart + duration + 0.1);
     });
 
-    // Warm sub/electric bass root
     if (bassMidi !== undefined) {
       const bassOsc = this.ctx.createOscillator();
       const bassEnv = this.ctx.createGain();

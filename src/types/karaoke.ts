@@ -2,7 +2,9 @@ export type MusicalMode = 'Maior' | 'Menor';
 
 export type Difficulty = 'Fácil' | 'Médio' | 'Difícil';
 
-export type SongSource = 'demo' | 'imported';
+export type SongSource = 'demo' | 'imported' | 'online';
+
+export type OnlineAudioMode = 'full' | 'preview' | 'synth';
 
 export interface MelodyNote {
   /** Start time in seconds */
@@ -48,16 +50,22 @@ export interface Song {
   notes: MelodyNote[];
   chords: ChordEvent[];
   lyrics: LyricLine[];
-  /** Present when source === 'imported' */
+  /** Optional album artwork for online catalog tracks */
+  coverUrl?: string;
+  /** Present when source === 'imported' or 'online' */
   audioUrl?: string;
   audioBuffer?: AudioBuffer;
+  /** Describes how online audio plays (full Audius stream, 30s ad-free preview, or synth backing) */
+  onlineAudioMode?: OnlineAudioMode;
+  /** Offset in seconds if using a chorus preview clip */
+  previewOffsetSec?: number;
 }
 
 export interface SessionConfig {
   song: Song;
   /** Semitone shift from -6 to +6 */
   semitoneShift: number;
-  /** Whether the synthesized melody guide plays softly during demo songs */
+  /** Whether the synthesized melody guide plays softly during demo/synth songs */
   vocalGuide: boolean;
   /** Volume of backing track (0..1) */
   backingVolume: number;
@@ -117,4 +125,16 @@ export interface SongResult {
   semitoneShift: number;
   snapshot: ScoreSnapshot;
   completedAt: number;
+}
+
+export interface RankingEntry {
+  id: string;
+  playerName: string;
+  songId: string;
+  songTitle: string;
+  artist: string;
+  score: number;
+  grade: string;
+  semitoneShift: number;
+  createdAt: number;
 }

@@ -38,8 +38,9 @@ export function SongSetupModal({
   onClose,
   onStart,
 }: SongSetupModalProps) {
+  const hasSynthGuide = song.source === 'demo' || song.onlineAudioMode === 'synth';
   const [semitoneShift, setSemitoneShift] = useState(initialShift);
-  const [vocalGuide, setVocalGuide] = useState(song.source === 'demo');
+  const [vocalGuide, setVocalGuide] = useState(hasSynthGuide);
   const [backingVolume, setBackingVolume] = useState(0.75);
 
   // Quick microphone test state
@@ -255,7 +256,7 @@ export function SongSetupModal({
                 </span>
               </div>
 
-              {song.source === 'demo' && (
+              {hasSynthGuide && (
                 <label className="toggle-row">
                   <div>
                     <div className="toggle-label">Guia vocal (melodia suave)</div>
