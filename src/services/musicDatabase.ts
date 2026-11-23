@@ -191,18 +191,41 @@ export async function searchOnlineCatalog(query: string): Promise<OnlineCatalogE
       return bSync - aSync;
     });
 
+  const queryLower = normalizeText(clean);
+  const queryWantsRemix =
+    queryLower.includes('remix') ||
+    queryLower.includes('slowed') ||
+    queryLower.includes('sped') ||
+    queryLower.includes('cover') ||
+    queryLower.includes('acoustic');
+
   for (const rec of sortedLrc) {
     const dedupeKey = `${normalizeText(rec.trackName)}::${normalizeText(rec.artistName)}`;
     if (seenKeys.has(dedupeKey)) continue;
     seenKeys.add(dedupeKey);
 
-    // Try matching a full-length Audius track first
+    // Try matching a full-length Audius track with strict duration & non-remix check
+    // so the LRC timestamps actually align with the recording!
     let matchedAudius: AudiusTrack | undefined;
-    let bestAudiusScore = 0.55;
+    let bestAudiusScore = 0.62;
     for (const at of audiusResult.tracks) {
+      const atTitleNorm = normalizeText(at.title);
+      if (
+        !queryWantsRemix &&
+        (atTitleNorm.includes('remix') ||
+          atTitleNorm.includes('slowed') ||
+          atTitleNorm.includes('sped up') ||
+          atTitleNorm.includes('nightcore') ||
+          atTitleNorm.includes('8d'))
+      ) {
+        continue;
+      }
+      if (rec.duration && rec.duration > 30 && Math.abs(at.duration - rec.duration) > 16) {
+        continue;
+      }
       const titleSim = similarityScore(rec.trackName, at.title);
       const artistSim = similarityScore(rec.artistName, at.user?.name ?? '');
-      const combined = titleSim * 0.75 + artistSim * 0.25;
+      const combined = titleSim * 0.72 + artistSim * 0.28;
       if (combined > bestAudiusScore && at.duration >= 45) {
         bestAudiusScore = combined;
         matchedAudius = at;
@@ -211,7 +234,7 @@ export async function searchOnlineCatalog(query: string): Promise<OnlineCatalogE
 
     // Try matching iTunes track for cover artwork + fast ad-free preview audio
     let matchedItunes: ItunesTrack | undefined;
-    let bestItunesScore = 0.45;
+    let bestItunesScore = 0.52;
     for (const it of itunesTracks) {
       const titleSim = similarityScore(rec.trackName, it.trackName);
       const artistSim = similarityScore(rec.artistName, it.artistName);
@@ -407,20 +430,26 @@ export function onlineEntryToSong(entry: OnlineCatalogEntry): Song {
   const mode: MusicalMode = hash % 3 === 0 ? 'Menor' : 'Maior';
 
   const rawText = entry.syncedLyrics || entry.plainLyrics || '';
-  let effectiveDuration = entry.duration;
-  let lyrics = parseLrc(rawText, effectiveDuration);
+  const fullDuration = Math.max(30, entry.duration);
+  let effectiveDuration = fullDuration;
+  let lyrics = parseLrc(rawText, fullDuration);
 
+  // IMPORTANT: Preserve authentic LRCLIB timestamps!
+  // For 30s ad-free preview clips (which start at 0s or chorus depending on the track),
+  // we keep the real LRC relative timings and only trim the playback duration to 30s,
+  // preserving intro silence when the first lyric starts within the first 16s.
   if (entry.audioMode === 'preview') {
     effectiveDuration = 30;
     if (lyrics.length > 0) {
-      // Shift lyrics window to start around 1s so the singer immediately sees lyrics during the 30s track
       const firstLineStart = lyrics[0].start;
-      // Pick lines that fit inside a 30s window starting from first lyric
+      // If the intro is short (<= 16s), keep exact original timestamps so the intro is respected!
+      // Only offset if the first vocal enters very late (> 16s) so the user still gets lyrics in a 30s clip.
+      const shiftBase = firstLineStart > 16 ? firstLineStart - 4 : 0;
       const windowLines = lyrics
-        .filter((l) => l.start >= firstLineStart && l.start < firstLineStart + 28.5)
+        .filter((l) => l.end > shiftBase && l.start < shiftBase + 29.5)
         .map((l) => ({
-          start: Math.max(0.8, l.start - firstLineStart + 0.8),
-          end: Math.min(29.8, l.end - firstLineStart + 0.8),
+          start: Math.max(0.5, l.start - shiftBase),
+          end: Math.min(29.8, l.end - shiftBase),
           text: l.text,
         }));
       if (windowLines.length > 0) {

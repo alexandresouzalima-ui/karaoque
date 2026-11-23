@@ -4,7 +4,8 @@ const BEST_SCORES_KEY = 'karaoque_best_scores_v1';
 const FAVORITES_KEY = 'karaoque_favorites_v1';
 const PLAY_COUNTS_KEY = 'karaoque_play_counts_v1';
 const RANKING_KEY = 'karaoque_ranking_v1';
-const SAVED_ONLINE_SONGS_KEY = 'karaoque_saved_online_songs_v1';
+const SAVED_ONLINE_SONGS_KEY = 'karaoque_saved_online_songs_v2';
+const LYRIC_DELAYS_KEY = 'karaoque_lyric_delays_v1';
 
 function safeReadJson<T>(key: string, fallback: T): T {
   try {
@@ -67,4 +68,12 @@ export function saveOnlineSongs(songs: Song[]): void {
     return rest;
   });
   safeWriteJson(SAVED_ONLINE_SONGS_KEY, serializable);
+}
+
+export function loadLyricDelays(): Record<string, number> {
+  return safeReadJson<Record<string, number>>(LYRIC_DELAYS_KEY, {});
+}
+
+export function saveLyricDelays(delays: Record<string, number>): void {
+  safeWriteJson(LYRIC_DELAYS_KEY, delays);
 }

@@ -41,6 +41,7 @@ export class SongPlayer {
   // Online HTMLAudioElement streaming state
   private audioEl: HTMLAudioElement | null = null;
   private usingStreamAudio = false;
+  private isBufferingStream = false;
 
   constructor(options: SongPlayerOptions) {
     this.options = { ...options };
@@ -83,26 +84,37 @@ export class SongPlayer {
 
     this.stopSourcesOnly();
     this.pausedSongTime = Math.max(0, fromSongTime);
-    this.isPlaying = true;
-    this.startCtxTime = ctx.currentTime - this.pausedSongTime / this.playbackRate;
 
     if (this.options.song.source === 'imported' && this.options.song.audioBuffer) {
       this.usingStreamAudio = false;
+      this.isBufferingStream = false;
+      this.startCtxTime = ctx.currentTime - this.pausedSongTime / this.playbackRate;
+      this.isPlaying = true;
       this.startImportedAudio(ctx, this.pausedSongTime);
     } else if (this.options.song.source === 'online' && this.options.song.audioUrl) {
+      // Do NOT advance the lyrics/pitch clock until the audio stream actually starts playing!
+      this.isBufferingStream = true;
+      this.isPlaying = false;
       const started = await this.startOnlineAudioStream(
         this.options.song.audioUrl,
         this.pausedSongTime,
       );
-      if (!started) {
+      this.isBufferingStream = false;
+      if (started) {
+        this.isPlaying = true;
+      } else {
         // Seamless fallback to Web Audio harmonic backing so singing never fails
         this.usingStreamAudio = false;
         this.playbackRate = 1;
         this.startCtxTime = ctx.currentTime - this.pausedSongTime;
+        this.isPlaying = true;
         this.startDemoScheduler(this.pausedSongTime);
       }
     } else {
       this.usingStreamAudio = false;
+      this.isBufferingStream = false;
+      this.startCtxTime = ctx.currentTime - this.pausedSongTime / this.playbackRate;
+      this.isPlaying = true;
       this.startDemoScheduler(this.pausedSongTime);
     }
   }
@@ -183,6 +195,22 @@ export class SongPlayer {
     return this.isPlaying;
   }
 
+  get buffering(): boolean {
+    return this.isBufferingStream;
+  }
+
+  getActualDuration(): number | null {
+    if (
+      this.usingStreamAudio &&
+      this.audioEl &&
+      Number.isFinite(this.audioEl.duration) &&
+      this.audioEl.duration > 1
+    ) {
+      return this.audioEl.duration;
+    }
+    return null;
+  }
+
   private async startOnlineAudioStream(url: string, offsetSec: number): Promise<boolean> {
     try {
       if (!this.audioEl) {
@@ -195,7 +223,6 @@ export class SongPlayer {
       const el = this.audioEl;
       el.volume = Math.max(0.05, Math.min(1, this.options.backingVolume));
 
-      // Apply musical transposition via playbackRate without pitch preservation
       const pitchEl = el as HTMLAudioElement & {
         preservesPitch?: boolean;
         webkitPreservesPitch?: boolean;
@@ -211,18 +238,37 @@ export class SongPlayer {
         el.playbackRate = 1;
       }
 
-      if (offsetSec > 0.05 && el.readyState >= 1) {
+      // Wait until the stream has buffered enough to play so the clock starts at exact audio onset
+      if (el.readyState < 2) {
+        await new Promise<void>((resolve, reject) => {
+          const onCanPlay = () => {
+            cleanup();
+            resolve();
+          };
+          const onErr = () => {
+            cleanup();
+            reject(new Error('Audio load error'));
+          };
+          const timer = window.setTimeout(() => {
+            cleanup();
+            reject(new Error('Audio buffer timeout'));
+          }, 8000);
+          const cleanup = () => {
+            window.clearTimeout(timer);
+            el.removeEventListener('canplay', onCanPlay);
+            el.removeEventListener('error', onErr);
+          };
+          el.addEventListener('canplay', onCanPlay);
+          el.addEventListener('error', onErr);
+          el.load();
+        });
+      }
+
+      if (offsetSec > 0.05) {
         el.currentTime = offsetSec;
       }
 
       await el.play();
-      if (offsetSec > 0.05 && Math.abs(el.currentTime - offsetSec) > 0.4) {
-        try {
-          el.currentTime = offsetSec;
-        } catch {
-          // ignore seek error on unbuffered stream
-        }
-      }
       this.usingStreamAudio = true;
       return true;
     } catch {

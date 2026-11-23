@@ -5,11 +5,13 @@ import { getScoreRank } from './audio/scoringEngine';
 import {
   loadBestScores,
   loadFavoriteIds,
+  loadLyricDelays,
   loadPlayCounts,
   loadRanking,
   loadSavedOnlineSongs,
   saveBestScores,
   saveFavoriteIds,
+  saveLyricDelays,
   saveOnlineSongs,
   savePlayCounts,
   saveRanking,
@@ -32,6 +34,7 @@ export function App() {
   const [favoriteIds, setFavoriteIds] = useState<string[]>(loadFavoriteIds);
   const [playCounts, setPlayCounts] = useState<Record<string, number>>(loadPlayCounts);
   const [ranking, setRanking] = useState<RankingEntry[]>(loadRanking);
+  const [lyricDelays, setLyricDelays] = useState<Record<string, number>>(loadLyricDelays);
 
   const [view, setView] = useState<AppView>('gallery');
   const [setupSong, setSetupSong] = useState<Song | null>(null);
@@ -74,6 +77,14 @@ export function App() {
   useEffect(() => {
     saveOnlineSongs(savedOnlineSongs);
   }, [savedOnlineSongs]);
+
+  useEffect(() => {
+    saveLyricDelays(lyricDelays);
+  }, [lyricDelays]);
+
+  const handleSaveLyricDelay = useCallback((songId: string, delaySec: number) => {
+    setLyricDelays((prev) => ({ ...prev, [songId]: delaySec }));
+  }, []);
 
   const ensureOnlineSongSaved = useCallback((song: Song) => {
     if (song.source !== 'online') return;
@@ -224,6 +235,8 @@ export function App() {
         <KaraokeStage
           key={`${activeSession.song.id}-${activeSession.semitoneShift}-${Date.now()}`}
           config={activeSession}
+          initialLyricDelay={lyricDelays[activeSession.song.id] ?? 0}
+          onSaveLyricDelay={handleSaveLyricDelay}
           onExit={handleGoHome}
           onFinish={handleFinishSession}
         />

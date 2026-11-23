@@ -10,6 +10,10 @@ import {
   Mic,
   AlertTriangle,
   Flame,
+  Loader2,
+  Crosshair,
+  Rewind,
+  FastForward,
 } from 'lucide-react';
 import {
   PitchQuality,
@@ -32,6 +36,8 @@ import { PitchCanvas } from './PitchCanvas';
 
 interface KaraokeStageProps {
   config: SessionConfig;
+  initialLyricDelay?: number;
+  onSaveLyricDelay?: (songId: string, delaySec: number) => void;
   onExit: () => void;
   onFinish: (result: SongResult) => void;
 }
@@ -51,22 +57,34 @@ const INITIAL_SNAPSHOT: ScoreSnapshot = {
   timeline: [],
 };
 
-export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
+export function KaraokeStage({
+  config,
+  initialLyricDelay = 0,
+  onSaveLyricDelay,
+  onExit,
+  onFinish,
+}: KaraokeStageProps) {
   const { song, semitoneShift } = config;
 
   const [countdown, setCountdown] = useState<number | null>(3);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [vocalGuideOn, setVocalGuideOn] = useState(config.vocalGuide);
   const [micReady, setMicReady] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
 
-  const [uiTime, setUiTime] = useState(0);
+  // Positive lyricDelaySec delays lyrics/bars so they wait longer during intros
+  const [lyricDelaySec, setLyricDelaySec] = useState(initialLyricDelay);
+  const lyricDelayRef = useRef(initialLyricDelay);
+
+  const [uiAudioTime, setUiAudioTime] = useState(0);
+  const [uiDuration, setUiDuration] = useState(song.duration);
   const [micVolume, setMicVolume] = useState(0);
   const [detectedNote, setDetectedNote] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<ScoreSnapshot>(INITIAL_SNAPSHOT);
 
-  // High-frequency refs shared with 60fps PitchCanvas
-  const songTimeRef = useRef(0);
+  // High-frequency refs shared with 60fps PitchCanvas (uses lyric-aligned time!)
+  const lyricTimeRef = useRef(0);
   const voiceTrailRef = useRef<VoiceTrailPoint[]>([]);
   const liveVoiceMidiRef = useRef<number | null>(null);
   const liveQualityRef = useRef<PitchQuality>('silent');
@@ -77,6 +95,25 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
   const playerRef = useRef<SongPlayer | null>(null);
   const scorerRef = useRef<KaraokeScoringEngine | null>(null);
   const finishedRef = useRef(false);
+
+  const updateLyricDelay = useCallback(
+    (nextDelay: number) => {
+      const clamped = Math.round(Math.max(-30, Math.min(45, nextDelay)) * 10) / 10;
+      lyricDelayRef.current = clamped;
+      setLyricDelaySec(clamped);
+      voiceTrailRef.current = [];
+      onSaveLyricDelay?.(song.id, clamped);
+    },
+    [onSaveLyricDelay, song.id],
+  );
+
+  const handleSnapLyricsNow = useCallback(() => {
+    const currentAudio = playerRef.current?.getCurrentTime() ?? uiAudioTime;
+    const firstLyricStart = song.lyrics[0]?.start ?? song.notes[0]?.start ?? 0;
+    // Align first lyric line to the exact current moment of the audio!
+    const nextDelay = currentAudio - firstLyricStart;
+    updateLyricDelay(nextDelay);
+  }, [song.lyrics, song.notes, uiAudioTime, updateLyricDelay]);
 
   const midReferenceMidi = useMemo(() => {
     if (song.notes.length === 0) return 60 + semitoneShift;
@@ -103,11 +140,12 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
   const initAudioAndStart = useCallback(async () => {
     setMicError(null);
     finishedRef.current = false;
-    songTimeRef.current = 0;
+    lyricTimeRef.current = 0;
     voiceTrailRef.current = [];
     noteHitProgressRef.current.clear();
     setSnapshot(INITIAL_SNAPSHOT);
-    setUiTime(0);
+    setUiAudioTime(0);
+    setUiDuration(song.duration);
 
     scorerRef.current = new KaraokeScoringEngine(song.notes, semitoneShift);
 
@@ -153,22 +191,32 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 3-2-1 countdown timer
+  // 3-2-1 countdown timer — then await real playback onset (buffering lock prevents lyric drift!)
   useEffect(() => {
     if (countdown === null || !micReady) return;
     if (countdown <= 0) {
       setCountdown(null);
       setIsPaused(false);
-      void playerRef.current?.play(0);
+      const startPlayback = async () => {
+        if (!playerRef.current) return;
+        if (song.source === 'online' && song.audioUrl) {
+          setIsBuffering(true);
+        }
+        await playerRef.current.play(0);
+        setIsBuffering(false);
+        const actualDur = playerRef.current.getActualDuration();
+        if (actualDur) setUiDuration(actualDur);
+      };
+      void startPlayback();
       return;
     }
     const timer = window.setTimeout(() => {
       setCountdown((c) => (c !== null ? c - 1 : null));
-    }, 800);
+    }, 750);
     return () => window.clearTimeout(timer);
-  }, [countdown, micReady]);
+  }, [countdown, micReady, song.audioUrl, song.source]);
 
-  // Main real-time sampling & scoring loop (~30Hz evaluation, React HUD throttled ~12Hz)
+  // Main real-time sampling & scoring loop
   useEffect(() => {
     let rafId = 0;
     let lastEvalTs = 0;
@@ -179,11 +227,13 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
       const detector = detectorRef.current;
       const scorer = scorerRef.current;
 
-      if (player && player.playing) {
-        const currentTime = player.getCurrentTime();
-        songTimeRef.current = currentTime;
+      if (player && player.playing && !player.buffering) {
+        const audioTime = player.getCurrentTime();
+        const effectiveDuration = player.getActualDuration() ?? song.duration;
+        const syncedLyricTime = audioTime - lyricDelayRef.current;
+        lyricTimeRef.current = syncedLyricTime;
 
-        if (currentTime >= song.duration) {
+        if (audioTime >= effectiveDuration - 0.05) {
           finishSession();
           return;
         }
@@ -191,7 +241,7 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
         if (detector && detector.active && scorer && ts - lastEvalTs >= 32) {
           lastEvalTs = ts;
           const reading = detector.sample();
-          const evalResult = scorer.evaluate(currentTime, reading);
+          const evalResult = scorer.evaluate(syncedLyricTime, reading);
 
           liveVoiceMidiRef.current = reading.midi;
           liveQualityRef.current = evalResult.quality;
@@ -201,12 +251,11 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
             const ref = evalResult.targetMidi ?? midReferenceMidi;
             const alignedMidi = alignMidiToReference(reading.midi, ref);
             voiceTrailRef.current.push({
-              time: currentTime,
+              time: syncedLyricTime,
               midi: alignedMidi,
               quality: evalResult.quality,
             });
-            // Prune trail older than 2.4s
-            const cutoff = currentTime - 2.4;
+            const cutoff = syncedLyricTime - 2.4;
             while (
               voiceTrailRef.current.length > 0 &&
               voiceTrailRef.current[0].time < cutoff
@@ -215,29 +264,28 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
             }
           }
 
-          // Update hit progress fill for active note bar
           if (evalResult.quality === 'perfect' || evalResult.quality === 'good') {
             for (let i = 0; i < song.notes.length; i++) {
               const n = song.notes[i];
-              if (currentTime >= n.start && currentTime <= n.start + n.duration) {
+              if (syncedLyricTime >= n.start && syncedLyricTime <= n.start + n.duration) {
                 const prev = noteHitProgressRef.current.get(i) ?? 0;
-                const step = evalResult.quality === 'perfect' ? 0.14 : 0.09;
+                const step = evalResult.quality === 'perfect' ? 0.16 : 0.11;
                 noteHitProgressRef.current.set(i, Math.min(1, prev + step));
                 break;
               }
             }
           }
 
-          if (ts - lastUiTs >= 80) {
+          if (ts - lastUiTs >= 75) {
             lastUiTs = ts;
-            setUiTime(currentTime);
+            setUiAudioTime(audioTime);
+            setUiDuration(effectiveDuration);
             setMicVolume(reading.volume);
             setDetectedNote(reading.midi !== null ? midiToNoteName(reading.midi) : null);
             setSnapshot(scorer.getSnapshot());
           }
         }
       } else if (detector && detector.active && ts - lastUiTs >= 100) {
-        // Keep mic meter responsive during countdown or pause
         lastUiTs = ts;
         const reading = detector.sample();
         liveVoiceMidiRef.current = reading.midi;
@@ -254,7 +302,7 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
 
   const handleTogglePause = () => {
     const player = playerRef.current;
-    if (!player || countdown !== null) return;
+    if (!player || countdown !== null || isBuffering) return;
     if (isPaused) {
       void player.play();
       setIsPaused(false);
@@ -267,12 +315,13 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
   const handleRestart = () => {
     playerRef.current?.stop();
     scorerRef.current?.reset();
-    songTimeRef.current = 0;
+    lyricTimeRef.current = 0;
     voiceTrailRef.current = [];
     noteHitProgressRef.current.clear();
     setSnapshot(INITIAL_SNAPSHOT);
-    setUiTime(0);
+    setUiAudioTime(0);
     setIsPaused(false);
+    setIsBuffering(false);
     setCountdown(3);
   };
 
@@ -282,11 +331,13 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
     playerRef.current?.setVocalGuide(next);
   };
 
-  // Current & upcoming lyric lines
-  const { activeLine, nextLine } = useMemo(() => {
+  // Current & upcoming lyric lines using synced lyric clock
+  const uiLyricTime = uiAudioTime - lyricDelaySec;
+
+  const { activeLine, nextLine, secondsUntilNext } = useMemo(() => {
     let activeIdx = -1;
     for (let i = 0; i < song.lyrics.length; i++) {
-      if (uiTime >= song.lyrics[i].start - 0.15 && uiTime <= song.lyrics[i].end + 0.15) {
+      if (uiLyricTime >= song.lyrics[i].start - 0.12 && uiLyricTime <= song.lyrics[i].end + 0.12) {
         activeIdx = i;
         break;
       }
@@ -295,22 +346,24 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
       return {
         activeLine: song.lyrics[activeIdx],
         nextLine: song.lyrics[activeIdx + 1] ?? null,
+        secondsUntilNext: null,
       };
     }
-    const upcomingIdx = song.lyrics.findIndex((l) => l.start > uiTime);
+    const upcomingIdx = song.lyrics.findIndex((l) => l.start > uiLyricTime);
     if (upcomingIdx !== -1) {
+      const sec = Math.max(0, Math.ceil(song.lyrics[upcomingIdx].start - uiLyricTime));
       return {
         activeLine: null,
         nextLine: song.lyrics[upcomingIdx],
+        secondsUntilNext: sec,
       };
     }
-    return { activeLine: null, nextLine: null };
-  }, [song.lyrics, uiTime]);
+    return { activeLine: null, nextLine: null, secondsUntilNext: null };
+  }, [song.lyrics, uiLyricTime]);
 
-  // Tuning hint label
   const tuningBadge = useMemo(() => {
     if (snapshot.activeTargetMidi === null) {
-      return { text: detectedNote ? `Voz: ${detectedNote}` : 'Prepare-se...', cls: 'neutral' };
+      return { text: detectedNote ? `Voz: ${detectedNote}` : 'Introdução / Pausa', cls: 'neutral' };
     }
     if (snapshot.lastQuality === 'perfect') {
       return { text: 'Afinado! ✓', cls: 'perfect' };
@@ -329,7 +382,7 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
     return { text: 'Cante no microfone', cls: 'off' };
   }, [detectedNote, snapshot.activeTargetMidi, snapshot.lastCentsError, snapshot.lastQuality]);
 
-  const progressPct = Math.min(100, (uiTime / Math.max(1, song.duration)) * 100);
+  const progressPct = Math.min(100, (uiAudioTime / Math.max(1, uiDuration)) * 100);
   const keyBadge = `${formatKeyShort(song.baseKeyIndex + semitoneShift, song.mode)} (${formatSemitoneShift(semitoneShift)})`;
 
   return (
@@ -381,7 +434,7 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
         <PitchCanvas
           notes={song.notes}
           semitoneShift={semitoneShift}
-          songTimeRef={songTimeRef}
+          songTimeRef={lyricTimeRef}
           voiceTrailRef={voiceTrailRef}
           liveVoiceMidiRef={liveVoiceMidiRef}
           liveQualityRef={liveQualityRef}
@@ -398,7 +451,19 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
           </div>
         )}
 
-        {isPaused && countdown === null && (
+        {isBuffering && countdown === null && (
+          <div className="stage-overlay">
+            <div className="pause-card">
+              <Loader2 size={32} className="spin" />
+              <h3>Carregando áudio sem anúncios...</h3>
+              <p className="buffering-hint">
+                A letra só começa a rolar no instante exato em que o áudio tocar.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {isPaused && countdown === null && !isBuffering && (
           <div className="stage-overlay">
             <div className="pause-card">
               <h3>Música Pausada</h3>
@@ -443,21 +508,74 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
       {/* Synchronized Lyrics Display */}
       <div className="stage-lyrics-panel">
         <div className="lyric-active">
-          {activeLine ? activeLine.text : nextLine ? '♪ Instrumental / Entrada ♪' : '♪ Finalizando... ♪'}
+          {activeLine
+            ? activeLine.text
+            : nextLine && secondsUntilNext !== null
+              ? secondsUntilNext > 0
+                ? `♪ Introdução / Instrumental — entra em ${secondsUntilNext}s ♪`
+                : '♪ Prepare-se para entrar... ♪'
+              : '♪ Finalizando... ♪'}
         </div>
         <div className="lyric-next">
           {nextLine ? `A seguir: ${nextLine.text}` : ''}
         </div>
       </div>
 
-      {/* Bottom Transport & Mic Meter Bar */}
+      {/* Bottom Transport, Live Sync Bar & Mic Meter */}
       <div className="stage-footer">
         <div className="stage-progress-row">
-          <span className="mono-time">{formatDuration(uiTime)}</span>
+          <span className="mono-time">{formatDuration(uiAudioTime)}</span>
           <div className="progress-track">
             <div className="progress-fill" style={{ width: `${progressPct}%` }} />
           </div>
-          <span className="mono-time">{formatDuration(song.duration)}</span>
+          <span className="mono-time">{formatDuration(uiDuration)}</span>
+        </div>
+
+        {/* Live Lyric Sync Toolbar — lets user align intro/lyrics in 1 click and saves per song! */}
+        <div className="stage-sync-row">
+          <span className="sync-label">Sincronia da letra:</span>
+          <div className="sync-controls">
+            <button
+              type="button"
+              className="sync-btn"
+              title="Adiantar letra em 0.5s (se a voz começou antes da letra)"
+              onClick={() => updateLyricDelay(lyricDelaySec - 0.5)}
+            >
+              <Rewind size={13} />
+              <span>-0.5s</span>
+            </button>
+
+            <button
+              type="button"
+              className="sync-btn sync-btn-snap"
+              title="Clique no instante exato em que o cantor começa a 1ª frase após a introdução"
+              onClick={handleSnapLyricsNow}
+            >
+              <Crosshair size={13} />
+              <span>Letra começou agora!</span>
+            </button>
+
+            <button
+              type="button"
+              className="sync-btn"
+              title="Atrasar letra em 0.5s (se a letra passou antes da voz)"
+              onClick={() => updateLyricDelay(lyricDelaySec + 0.5)}
+            >
+              <span>+0.5s</span>
+              <FastForward size={13} />
+            </button>
+
+            {lyricDelaySec !== 0 && (
+              <button
+                type="button"
+                className="sync-btn sync-btn-reset"
+                title="Voltar sincronia original (0.0s)"
+                onClick={() => updateLyricDelay(0)}
+              >
+                {lyricDelaySec > 0 ? `+${lyricDelaySec.toFixed(1)}s` : `${lyricDelaySec.toFixed(1)}s`} ✕
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="stage-controls-row">
@@ -477,7 +595,7 @@ export function KaraokeStage({ config, onExit, onFinish }: KaraokeStageProps) {
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={handleTogglePause}
-              disabled={countdown !== null || !micReady}
+              disabled={countdown !== null || isBuffering || !micReady}
             >
               {isPaused ? <Play size={16} /> : <Pause size={16} />}
               <span>{isPaused ? 'Retomar' : 'Pausar'}</span>
