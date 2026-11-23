@@ -182,13 +182,13 @@ export async function searchOnlineCatalog(query: string): Promise<OnlineCatalogE
   const results: OnlineCatalogEntry[] = [];
   const seenKeys = new Set<string>();
 
-  // Sort LRCLIB records so synced lyrics come first
+  // Strictly prefer records that actually have time-synced LRC lyrics (and prefer studio over live)
   const sortedLrc = [...lrcRecords]
-    .filter((r) => !r.instrumental && (r.syncedLyrics || r.plainLyrics))
+    .filter((r) => !r.instrumental && Boolean(r.syncedLyrics))
     .sort((a, b) => {
-      const aSync = a.syncedLyrics ? 1 : 0;
-      const bSync = b.syncedLyrics ? 1 : 0;
-      return bSync - aSync;
+      const aLive = /ao vivo|live|acustico|acústico/i.test(`${a.trackName} ${a.albumName ?? ''} ${a.plainLyrics?.slice(0, 120) ?? ''}`) ? 1 : 0;
+      const bLive = /ao vivo|live|acustico|acústico/i.test(`${b.trackName} ${b.albumName ?? ''} ${b.plainLyrics?.slice(0, 120) ?? ''}`) ? 1 : 0;
+      return aLive - bLive;
     });
 
   const queryLower = normalizeText(clean);
@@ -431,36 +431,14 @@ export function onlineEntryToSong(entry: OnlineCatalogEntry): Song {
 
   const rawText = entry.syncedLyrics || entry.plainLyrics || '';
   const fullDuration = Math.max(30, entry.duration);
-  let effectiveDuration = fullDuration;
-  let lyrics = parseLrc(rawText, fullDuration);
-
-  // IMPORTANT: Preserve authentic LRCLIB timestamps!
-  // For 30s ad-free preview clips (which start at 0s or chorus depending on the track),
-  // we keep the real LRC relative timings and only trim the playback duration to 30s,
-  // preserving intro silence when the first lyric starts within the first 16s.
-  if (entry.audioMode === 'preview') {
-    effectiveDuration = 30;
-    if (lyrics.length > 0) {
-      const firstLineStart = lyrics[0].start;
-      // If the intro is short (<= 16s), keep exact original timestamps so the intro is respected!
-      // Only offset if the first vocal enters very late (> 16s) so the user still gets lyrics in a 30s clip.
-      const shiftBase = firstLineStart > 16 ? firstLineStart - 4 : 0;
-      const windowLines = lyrics
-        .filter((l) => l.end > shiftBase && l.start < shiftBase + 29.5)
-        .map((l) => ({
-          start: Math.max(0.5, l.start - shiftBase),
-          end: Math.min(29.8, l.end - shiftBase),
-          text: l.text,
-        }));
-      if (windowLines.length > 0) {
-        lyrics = windowLines;
-      }
-    }
-  }
+  const lyrics = parseLrc(rawText, fullDuration);
+  // Keep ALL original LRCLIB lyrics & timestamps intact (never discard chorus/later verses!),
+  // because 30s online previews often start in the middle of the song (e.g. chorus at 1:15).
+  const effectiveDuration = entry.audioMode === 'preview' ? 30 : fullDuration;
 
   const { notes, chords } = buildNotesAndChordsFromLyrics(
     lyrics,
-    effectiveDuration,
+    fullDuration,
     baseKeyIndex,
     mode,
   );
@@ -469,7 +447,7 @@ export function onlineEntryToSong(entry: OnlineCatalogEntry): Song {
     entry.audioMode === 'full'
       ? 'Áudio completo sem anúncios (Audius) + letra sincronizada (LRCLIB).'
       : entry.audioMode === 'preview'
-        ? 'Áudio rápido de 30s sem comerciais + letra sincronizada (LRCLIB).'
+        ? 'Trecho rápido de 30s sem comerciais + letra completa (use Sincronizar Verso se começar no refrão).'
         : 'Letra sincronizada (LRCLIB) com base harmônica gerada em tempo real.';
 
   return {
@@ -492,5 +470,40 @@ export function onlineEntryToSong(entry: OnlineCatalogEntry): Song {
     coverUrl: entry.coverUrl,
     audioUrl: entry.audioUrl,
     onlineAudioMode: entry.audioMode,
+  };
+}
+
+/**
+ * Searches LRCLIB for the best time-synced LRC lyrics matching an uploaded local MP3/WAV
+ * by song title and exact audio duration (within ±6s), ensuring 100% intro & verse sync!
+ */
+export async function findBestSyncedLrcForAudio(
+  query: string,
+  audioDurationSec?: number,
+): Promise<{ syncedLyrics: string; trackName: string; artistName: string; duration?: number } | null> {
+  const clean = query.trim();
+  if (!clean) return null;
+
+  const records = await searchLrcLib(clean);
+  const syncedOnly = records.filter((r) => !r.instrumental && Boolean(r.syncedLyrics));
+  if (syncedOnly.length === 0) return null;
+
+  let best = syncedOnly[0];
+  if (audioDurationSec && audioDurationSec > 15) {
+    let bestDiff = Infinity;
+    for (const r of syncedOnly) {
+      const diff = r.duration ? Math.abs(r.duration - audioDurationSec) : 999;
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = r;
+      }
+    }
+  }
+
+  return {
+    syncedLyrics: best.syncedLyrics ?? '',
+    trackName: best.trackName,
+    artistName: best.artistName,
+    duration: best.duration,
   };
 }

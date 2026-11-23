@@ -2552,3 +2552,105 @@ button {
   border-color: rgba(245, 158, 11, 0.42);
   color: #fde047;
 }
+
+/* ==================== KARAOKE WORD SWEEP & VERSE PICKER ==================== */
+.lyric-sweep-line {
+  display: inline;
+}
+
+.lyric-word-lit {
+  color: #22d3ee;
+  text-shadow: 0 0 18px rgba(34, 211, 238, 0.72);
+  transition: color 0.08s linear;
+}
+
+.lyric-word-dim {
+  color: rgba(248, 250, 252, 0.55);
+}
+
+.sync-btn-verse {
+  font-family: 'Inter', sans-serif;
+  background: rgba(255, 46, 147, 0.18);
+  border-color: rgba(255, 46, 147, 0.5);
+  color: #f9a8d4;
+}
+
+.sync-btn-verse:hover {
+  background: rgba(255, 46, 147, 0.34);
+  color: #fff;
+}
+
+.verse-picker-overlay {
+  z-index: 20;
+  align-items: center;
+}
+
+.verse-picker-card {
+  width: 100%;
+  max-width: 560px;
+  max-height: 85%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  background: rgba(14, 17, 36, 0.96);
+  border: 1px solid var(--border-bright);
+  box-shadow: 0 20px 55px rgba(0, 0, 0, 0.72);
+  overflow: hidden;
+}
+
+.verse-picker-header {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.verse-picker-header h3 {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.05rem;
+  color: var(--cyan);
+}
+
+.verse-picker-header p {
+  font-size: 0.78rem;
+  color: var(--text-3);
+  margin-top: 2px;
+}
+
+.verse-picker-list {
+  padding: 10px 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.verse-picker-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  text-align: left;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.verse-picker-item:hover {
+  background: rgba(34, 211, 238, 0.16);
+  border-color: var(--cyan);
+}
+
+.verse-picker-item.is-current {
+  background: rgba(139, 92, 246, 0.24);
+  border-color: var(--purple);
+}
+
+.verse-picker-text {
+  font-size: 0.88rem;
+  color: #fff;
+}

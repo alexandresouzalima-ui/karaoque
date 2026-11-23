@@ -14,6 +14,8 @@ import {
   Crosshair,
   Rewind,
   FastForward,
+  ListMusic,
+  X,
 } from 'lucide-react';
 import {
   PitchQuality,
@@ -73,8 +75,9 @@ export function KaraokeStage({
   const [micReady, setMicReady] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
 
-  // Positive lyricDelaySec delays lyrics/bars so they wait longer during intros
+  // Positive lyricDelaySec delays lyrics; negative jumps lyrics ahead (e.g. to chorus at 1:18 in a 30s clip!)
   const [lyricDelaySec, setLyricDelaySec] = useState(initialLyricDelay);
+  const [versePickerOpen, setVersePickerOpen] = useState(false);
   const lyricDelayRef = useRef(initialLyricDelay);
 
   const [uiAudioTime, setUiAudioTime] = useState(0);
@@ -98,7 +101,7 @@ export function KaraokeStage({
 
   const updateLyricDelay = useCallback(
     (nextDelay: number) => {
-      const clamped = Math.round(Math.max(-30, Math.min(45, nextDelay)) * 10) / 10;
+      const clamped = Math.round(Math.max(-360, Math.min(360, nextDelay)) * 10) / 10;
       lyricDelayRef.current = clamped;
       setLyricDelaySec(clamped);
       voiceTrailRef.current = [];
@@ -107,13 +110,21 @@ export function KaraokeStage({
     [onSaveLyricDelay, song.id],
   );
 
+  const handleSnapToLine = useCallback(
+    (lineStartSec: number) => {
+      const currentAudio = playerRef.current?.getCurrentTime() ?? uiAudioTime;
+      // Make syncedLyricTime === lineStartSec right now!
+      const nextDelay = currentAudio - lineStartSec;
+      updateLyricDelay(nextDelay);
+      setVersePickerOpen(false);
+    },
+    [uiAudioTime, updateLyricDelay],
+  );
+
   const handleSnapLyricsNow = useCallback(() => {
-    const currentAudio = playerRef.current?.getCurrentTime() ?? uiAudioTime;
     const firstLyricStart = song.lyrics[0]?.start ?? song.notes[0]?.start ?? 0;
-    // Align first lyric line to the exact current moment of the audio!
-    const nextDelay = currentAudio - firstLyricStart;
-    updateLyricDelay(nextDelay);
-  }, [song.lyrics, song.notes, uiAudioTime, updateLyricDelay]);
+    handleSnapToLine(firstLyricStart);
+  }, [handleSnapToLine, song.lyrics, song.notes]);
 
   const midReferenceMidi = useMemo(() => {
     if (song.notes.length === 0) return 60 + semitoneShift;
@@ -481,6 +492,40 @@ export function KaraokeStage({
           </div>
         )}
 
+        {versePickerOpen && song.lyrics.length > 0 && (
+          <div className="stage-overlay verse-picker-overlay">
+            <div className="verse-picker-card">
+              <div className="verse-picker-header">
+                <div>
+                  <h3>Sincronizar no Verso Atual</h3>
+                  <p>Clique no verso que você está ouvindo agora na música para alinhar instantaneamente:</p>
+                </div>
+                <button
+                  type="button"
+                  className="icon-close-btn"
+                  onClick={() => setVersePickerOpen(false)}
+                  aria-label="Fechar"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="verse-picker-list">
+                {song.lyrics.map((line, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    className={`verse-picker-item ${activeLine === line ? 'is-current' : ''}`}
+                    onClick={() => handleSnapToLine(line.start)}
+                  >
+                    <span className="lyrics-time">{formatDuration(line.start)}</span>
+                    <span className="verse-picker-text">{line.text}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         {micError && (
           <div className="stage-overlay">
             <div className="mic-error-card">
@@ -505,16 +550,37 @@ export function KaraokeStage({
         )}
       </div>
 
-      {/* Synchronized Lyrics Display */}
+      {/* Synchronized Lyrics Display with progressive karaoke sweep */}
       <div className="stage-lyrics-panel">
         <div className="lyric-active">
-          {activeLine
-            ? activeLine.text
-            : nextLine && secondsUntilNext !== null
-              ? secondsUntilNext > 0
-                ? `♪ Introdução / Instrumental — entra em ${secondsUntilNext}s ♪`
-                : '♪ Prepare-se para entrar... ♪'
-              : '♪ Finalizando... ♪'}
+          {activeLine ? (
+            (() => {
+              const words = activeLine.text.split(/\s+/).filter(Boolean);
+              const dur = Math.max(0.25, activeLine.end - activeLine.start);
+              const prog = Math.max(0, Math.min(1, (uiLyricTime - activeLine.start) / dur));
+              const activeWordCount = Math.ceil(prog * words.length);
+              return (
+                <span className="lyric-sweep-line">
+                  {words.map((w, idx) => (
+                    <span
+                      key={idx}
+                      className={idx < activeWordCount ? 'lyric-word-lit' : 'lyric-word-dim'}
+                    >
+                      {w}{' '}
+                    </span>
+                  ))}
+                </span>
+              );
+            })()
+          ) : nextLine && secondsUntilNext !== null ? (
+            secondsUntilNext > 0 ? (
+              `♪ Introdução / Instrumental — entra em ${secondsUntilNext}s ♪`
+            ) : (
+              '♪ Prepare-se para entrar... ♪'
+            )
+          ) : (
+            '♪ Finalizando... ♪'
+          )}
         </div>
         <div className="lyric-next">
           {nextLine ? `A seguir: ${nextLine.text}` : ''}
@@ -531,9 +597,11 @@ export function KaraokeStage({
           <span className="mono-time">{formatDuration(uiDuration)}</span>
         </div>
 
-        {/* Live Lyric Sync Toolbar — lets user align intro/lyrics in 1 click and saves per song! */}
+        {/* Live Lyric Sync Toolbar — 1-click verse alignment + fine -0.5s/+0.5s */}
         <div className="stage-sync-row">
-          <span className="sync-label">Sincronia da letra:</span>
+          <span className="sync-label">
+            Sincronia{song.onlineAudioMode === 'preview' ? ' (Trecho 30s — escolha o verso!)' : ':'}
+          </span>
           <div className="sync-controls">
             <button
               type="button"
@@ -548,12 +616,24 @@ export function KaraokeStage({
             <button
               type="button"
               className="sync-btn sync-btn-snap"
-              title="Clique no instante exato em que o cantor começa a 1ª frase após a introdução"
+              title="Alinhar o início da 1ª frase ao instante atual da música"
               onClick={handleSnapLyricsNow}
             >
               <Crosshair size={13} />
-              <span>Letra começou agora!</span>
+              <span>1º Verso agora</span>
             </button>
+
+            {song.lyrics.length > 1 && (
+              <button
+                type="button"
+                className="sync-btn sync-btn-verse"
+                title="Escolher exatamente qual verso está tocando agora (ideal para trechos que começam no refrão)"
+                onClick={() => setVersePickerOpen((v) => !v)}
+              >
+                <ListMusic size={13} />
+                <span>Escolher verso</span>
+              </button>
+            )}
 
             <button
               type="button"

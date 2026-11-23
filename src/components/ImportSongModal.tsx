@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, Upload, FileAudio, FileText, Sparkles, Loader2 } from 'lucide-react';
+import { X, Upload, FileAudio, FileText, Sparkles, Loader2, Search } from 'lucide-react';
 import { Difficulty, MusicalMode, Song } from '../types/karaoke';
 import { NOTE_NAMES_INTL, NOTE_NAMES_PT } from '../utils/musicTheory';
 import {
@@ -7,6 +7,7 @@ import {
   parseLrc,
   SAMPLE_LRC_TEMPLATE,
 } from '../utils/lrcParser';
+import { findBestSyncedLrcForAudio } from '../services/musicDatabase';
 
 interface ImportSongModalProps {
   onClose: () => void;
@@ -22,14 +23,57 @@ export function ImportSongModal({ onClose, onImported }: ImportSongModalProps) {
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [lrcText, setLrcText] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isSearchingLrc, setIsSearchingLrc] = useState(false);
+  const [lrcStatusMsg, setLrcStatusMsg] = useState<string | null>(null);
+  const [audioDurationHint, setAudioDurationHint] = useState<number | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
 
   const handleAudioChange = (file: File | null) => {
     setError(null);
+    setLrcStatusMsg(null);
     setAudioFile(file);
-    if (file && !title.trim()) {
-      const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
-      setTitle(cleanName);
+    if (file) {
+      if (!title.trim()) {
+        const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
+        setTitle(cleanName);
+      }
+      // Quickly inspect audio duration via temporary Audio element for exact LRC matching
+      const url = URL.createObjectURL(file);
+      const probe = new Audio(url);
+      probe.onloadedmetadata = () => {
+        if (Number.isFinite(probe.duration)) {
+          setAudioDurationHint(probe.duration);
+        }
+        URL.revokeObjectURL(url);
+      };
+      probe.onerror = () => URL.revokeObjectURL(url);
+    }
+  };
+
+  const handleAutoFetchLrc = async () => {
+    const searchStr = `${title} ${artist}`.trim();
+    if (!searchStr) {
+      setError('Digite o nome da música primeiro para buscar a letra sincronizada.');
+      return;
+    }
+    setError(null);
+    setLrcStatusMsg(null);
+    setIsSearchingLrc(true);
+    try {
+      const match = await findBestSyncedLrcForAudio(searchStr, audioDurationHint);
+      if (match && match.syncedLyrics) {
+        setLrcText(match.syncedLyrics);
+        if (!artist.trim() && match.artistName) setArtist(match.artistName);
+        setLrcStatusMsg(
+          `Letra sincronizada encontrada: ${match.trackName} — ${match.artistName} ✓`,
+        );
+      } else {
+        setError('Não encontramos letra LRC sincronizada com esse nome. Tente simplificar o título.');
+      }
+    } catch {
+      setError('Erro ao buscar letra no LRCLIB.');
+    } finally {
+      setIsSearchingLrc(false);
     }
   };
 
@@ -216,6 +260,15 @@ export function ImportSongModal({ onClose, onImported }: ImportSongModalProps) {
                   Letra sincronizada (.LRC) ou texto simples
                 </span>
                 <div className="lrc-tools">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-xs"
+                    disabled={isSearchingLrc || !title.trim()}
+                    onClick={() => void handleAutoFetchLrc()}
+                  >
+                    {isSearchingLrc ? <Loader2 size={13} className="spin" /> : <Search size={13} />}
+                    <span>Buscar letra sincronizada (LRCLIB)</span>
+                  </button>
                   <label className="btn btn-ghost btn-xs file-inline-btn">
                     <Upload size={13} />
                     <span>Carregar .lrc</span>
@@ -231,10 +284,11 @@ export function ImportSongModal({ onClose, onImported }: ImportSongModalProps) {
                     onClick={() => setLrcText(SAMPLE_LRC_TEMPLATE)}
                   >
                     <Sparkles size={13} />
-                    <span>Exemplo LRC</span>
+                    <span>Exemplo</span>
                   </button>
                 </div>
               </div>
+              {lrcStatusMsg && <div className="mic-ready-banner">{lrcStatusMsg}</div>}
               <textarea
                 rows={5}
                 placeholder={`[00:05.00] Cole aqui a letra no formato LRC...\n[00:10.50] Ou cole versos simples (1 por linha) para sincronização automática`}
