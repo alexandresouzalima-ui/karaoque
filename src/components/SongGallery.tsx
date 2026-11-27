@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Music2,
   Search,
@@ -14,13 +14,17 @@ import {
   Globe,
   Loader2,
   Zap,
+  ArrowDownAZ,
+  Users,
+  Play,
 } from 'lucide-react';
 import { Song } from '../types/karaoke';
+import { TOP_200_KARAOKE, TopKaraokeItem } from '../data/top200Karaoke';
 import { formatDuration, formatKeyShort } from '../utils/musicTheory';
 import {
+  loadSongFromTop200Item,
   OnlineCatalogEntry,
   onlineEntryToSong,
-  QUICK_ONLINE_SEARCHES,
   searchOnlineCatalog,
 } from '../services/musicDatabase';
 
@@ -38,6 +42,19 @@ interface SongGalleryProps {
 }
 
 type FilterTab = 'all' | 'online' | 'favorites' | 'imported';
+type OnlineSortMode = 'title' | 'artist';
+
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+
+function firstLetterOf(text: string): string {
+  const norm = text
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase();
+  const match = norm.match(/[A-Z]/);
+  return match ? match[0] : '#';
+}
 
 export function SongGallery({
   songs,
@@ -54,44 +71,87 @@ export function SongGallery({
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<FilterTab>('all');
 
-  // Online database search state (LRCLIB + Audius + iTunes BR)
+  // Online Top 200 & Full-Song Search state
+  const [onlineSort, setOnlineSort] = useState<OnlineSortMode>('title');
+  const [selectedLetter, setSelectedLetter] = useState<string>('ALL');
   const [onlineQuery, setOnlineQuery] = useState('');
-  const [onlineResults, setOnlineResults] = useState<OnlineCatalogEntry[]>([]);
+  const [loadingTopId, setLoadingTopId] = useState<string | null>(null);
+  const [customSearchResults, setCustomSearchResults] = useState<OnlineCatalogEntry[] | null>(null);
   const [onlineLoading, setOnlineLoading] = useState(false);
-  const [onlineSearchedOnce, setOnlineSearchedOnce] = useState(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
 
   const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
 
-  const runOnlineSearch = useCallback(async (term: string) => {
+  const sortedTop200 = useMemo(() => {
+    const q = onlineQuery.trim().toLowerCase();
+    const filtered = TOP_200_KARAOKE.filter((item) => {
+      if (selectedLetter !== 'ALL') {
+        const keyStr = onlineSort === 'artist' ? item.artist : item.title;
+        if (firstLetterOf(keyStr) !== selectedLetter) return false;
+      }
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.artist.toLowerCase().includes(q) ||
+        item.genre.toLowerCase().includes(q)
+      );
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (onlineSort === 'artist') {
+        const artistCmp = a.artist.localeCompare(b.artist, 'pt-BR', { sensitivity: 'base' });
+        if (artistCmp !== 0) return artistCmp;
+        return a.title.localeCompare(b.title, 'pt-BR', { sensitivity: 'base' });
+      }
+      return a.title.localeCompare(b.title, 'pt-BR', { sensitivity: 'base' });
+    });
+  }, [onlineQuery, onlineSort, selectedLetter]);
+
+  const handleOpenTop200Song = useCallback(
+    async (item: TopKaraokeItem) => {
+      setLoadingTopId(item.id);
+      setOnlineError(null);
+      try {
+        const loaded = await loadSongFromTop200Item(item);
+        if (loaded) {
+          onSelectSong(loaded);
+        } else {
+          setOnlineError(
+            `Não encontramos a letra completa sincronizada de "${item.title}" no LRCLIB agora. Tente outra faixa ou importe seu MP3.`,
+          );
+        }
+      } catch {
+        setOnlineError('Erro de conexão ao carregar a música completa do banco online.');
+      } finally {
+        setLoadingTopId(null);
+      }
+    },
+    [onSelectSong],
+  );
+
+  const handleRunCustomOnlineSearch = useCallback(async (term: string) => {
     const clean = term.trim();
-    if (!clean) return;
-    setOnlineQuery(clean);
+    if (!clean) {
+      setCustomSearchResults(null);
+      return;
+    }
     setOnlineLoading(true);
     setOnlineError(null);
-    setOnlineSearchedOnce(true);
-
     try {
       const found = await searchOnlineCatalog(clean);
-      setOnlineResults(found);
+      setCustomSearchResults(found);
       if (found.length === 0) {
-        setOnlineError('Nenhuma música encontrada para essa busca. Tente outro nome ou artista.');
+        setOnlineError(
+          'Nenhuma música completa com letra sincronizada encontrada para essa busca. Tente outro título ou artista.',
+        );
       }
     } catch {
-      setOnlineError('Não foi possível consultar o banco online agora. Verifique sua conexão.');
+      setOnlineError('Não foi possível consultar o banco online agora.');
     } finally {
       setOnlineLoading(false);
     }
   }, []);
 
-  // Automatically load an initial Brazilian classic hit when user switches to Online tab for the first time
-  useEffect(() => {
-    if (tab === 'online' && !onlineSearchedOnce && !onlineLoading) {
-      void runOnlineSearch('Evidências Chitãozinho');
-    }
-  }, [tab, onlineSearchedOnce, onlineLoading, runOnlineSearch]);
-
-  // Favorites & Most Played playlist (sorted by favorite first, then play count)
   const favoritesAndMostPlayed = useMemo(() => {
     return songs
       .filter((s) => favoriteSet.has(s.id) || (playCounts[s.id] ?? 0) > 0)
@@ -129,7 +189,7 @@ export function SongGallery({
 
   const handleOnlineFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void runOnlineSearch(onlineQuery);
+    void handleRunCustomOnlineSearch(onlineQuery);
   };
 
   return (
@@ -139,15 +199,15 @@ export function SongGallery({
         <div className="hero-content">
           <div className="hero-badge">
             <Radio size={14} />
-            <span>PC ou Celular • Sem Comerciais • Afinação Divertida</span>
+            <span>Palco The Voice (5 Jurados) • Apenas Músicas Completas • Sem Anúncios</span>
           </div>
           <h1 className="hero-title">
-            Solte a voz e descubra sua <span className="gradient-text">nota de 0 a 100</span>
+            Vire as 5 cadeiras e busque a <span className="gradient-text">nota de 0 a 100</span>
           </h1>
           <p className="hero-desc">
-            Cante músicas prontas, pesquise no <strong>Banco Online com letras sincronizadas</strong>{' '}
-            sem comerciais ou importe seus próprios MP3/LRC. Ajuste o tom, dispute o ranking e dê
-            risada com os memes da sua nota!
+            Explore o <strong>Top 200 dos Karaokês</strong> em ordem alfabética ou por artista
+            (somente músicas completas, sem trechos de 30s), vire os 5 jurados no palco conforme sua
+            pontuação sobe (10, 20, 50, 70 e 90) e dispute o ranking!
           </p>
           <div className="hero-features">
             <button type="button" className="btn btn-primary btn-sm" onClick={onOpenMicTest}>
@@ -162,7 +222,7 @@ export function SongGallery({
               onClick={() => setTab('online')}
             >
               <Globe size={15} />
-              <span>Buscar no Banco Online</span>
+              <span>Abrir Top 200 dos Karaokês</span>
             </button>
             <div className="hero-chip">
               <Sliders size={15} />
@@ -170,7 +230,7 @@ export function SongGallery({
             </div>
             <div className="hero-chip">
               <Sparkles size={15} />
-              <span>Memes + Ranking</span>
+              <span>5 Jurados + Memes</span>
             </div>
           </div>
         </div>
@@ -225,7 +285,7 @@ export function SongGallery({
         </section>
       )}
 
-      {/* Main Navigation Tabs + Search */}
+      {/* Main Navigation Tabs */}
       <section className="gallery-controls">
         <div className="filter-tabs" role="tablist" aria-label="Filtrar galeria">
           <button
@@ -235,7 +295,7 @@ export function SongGallery({
             className={`tab-btn ${tab === 'all' ? 'active' : ''}`}
             onClick={() => setTab('all')}
           >
-            Galeria ({songs.length})
+            Prontas ({songs.length})
           </button>
           <button
             type="button"
@@ -245,7 +305,7 @@ export function SongGallery({
             onClick={() => setTab('online')}
           >
             <Globe size={14} />
-            <span>Banco Online</span>
+            <span>Banco Online (Top {TOP_200_KARAOKE.length})</span>
           </button>
           <button
             type="button"
@@ -287,19 +347,43 @@ export function SongGallery({
         )}
       </section>
 
-      {/* ==================== ONLINE MUSIC DATABASE VIEW ==================== */}
+      {/* ==================== ONLINE MUSIC DATABASE (TOP 200 + FULL-SONG SEARCH) ==================== */}
       {tab === 'online' ? (
         <section className="online-db-section">
           <div className="online-search-card">
             <div className="online-search-head">
               <div>
                 <h2 className="online-title">
-                  <Zap size={18} /> Banco Online de Músicas & Letras (Sem Comerciais)
+                  <Zap size={18} /> Banco Online — Top {TOP_200_KARAOKE.length} dos Karaokês (Apenas Músicas Completas)
                 </h2>
                 <p className="online-subtitle">
-                  Busca rápida em tempo real combinando letras sincronizadas (LRCLIB) + streaming
-                  direto sem anúncios (Audius / Catálogo Rápido).
+                  Sem comerciais e sem trechos curtos de 30 segundos. Escolha da lista A–Z / Artista
+                  abaixo ou pesquise qualquer música completa no banco LRCLIB + Audius.
                 </p>
+              </div>
+              <div className="sort-toggle-group">
+                <button
+                  type="button"
+                  className={`btn btn-xs ${onlineSort === 'title' ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => {
+                    setOnlineSort('title');
+                    setSelectedLetter('ALL');
+                  }}
+                >
+                  <ArrowDownAZ size={14} />
+                  <span>Ordem Alfabética (A–Z)</span>
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-xs ${onlineSort === 'artist' ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => {
+                    setOnlineSort('artist');
+                    setSelectedLetter('ALL');
+                  }}
+                >
+                  <Users size={14} />
+                  <span>Por Artista</span>
+                </button>
               </div>
             </div>
 
@@ -308,9 +392,12 @@ export function SongGallery({
                 <Search size={18} />
                 <input
                   type="text"
-                  placeholder="Digite o nome da música ou artista (ex: Evidências, Legião Urbana, Adele)..."
+                  placeholder="Filtrar nas 200 mais tocadas ou pressionar Buscar para pesquisar outra música completa..."
                   value={onlineQuery}
-                  onChange={(e) => setOnlineQuery(e.target.value)}
+                  onChange={(e) => {
+                    setOnlineQuery(e.target.value);
+                    if (!e.target.value.trim()) setCustomSearchResults(null);
+                  }}
                 />
               </div>
               <button
@@ -319,53 +406,65 @@ export function SongGallery({
                 disabled={onlineLoading || !onlineQuery.trim()}
               >
                 {onlineLoading ? <Loader2 size={16} className="spin" /> : <Search size={16} />}
-                <span>{onlineLoading ? 'Buscando...' : 'Buscar'}</span>
+                <span>{onlineLoading ? 'Buscando...' : 'Buscar Online'}</span>
               </button>
+              {customSearchResults !== null && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setCustomSearchResults(null);
+                    setOnlineError(null);
+                  }}
+                >
+                  Voltar ao Top {TOP_200_KARAOKE.length}
+                </button>
+              )}
             </form>
 
-            <div className="quick-chips-row">
-              <span className="quick-chips-label">Sugestões rápidas:</span>
-              {QUICK_ONLINE_SEARCHES.map((term) => (
+            {/* Alphabet quick-jump strip */}
+            {customSearchResults === null && (
+              <div className="alphabet-bar" aria-label="Filtrar por letra inicial">
                 <button
-                  key={term}
                   type="button"
-                  className="quick-search-chip"
-                  onClick={() => void runOnlineSearch(term)}
+                  className={`alpha-btn ${selectedLetter === 'ALL' ? 'active' : ''}`}
+                  onClick={() => setSelectedLetter('ALL')}
                 >
-                  {term}
+                  Todas
                 </button>
-              ))}
-            </div>
+                {ALPHABET.map((letter) => (
+                  <button
+                    key={letter}
+                    type="button"
+                    className={`alpha-btn ${selectedLetter === letter ? 'active' : ''}`}
+                    onClick={() => setSelectedLetter(letter)}
+                  >
+                    {letter}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {onlineError && <p className="error-text">{onlineError}</p>}
           </div>
 
+          {/* Custom search results (FULL songs only!) */}
           {onlineLoading ? (
             <div className="empty-state">
               <Loader2 size={36} className="spin" />
-              <h3>Consultando banco de músicas e letras...</h3>
-              <p>Buscando letras sincronizadas e áudio sem comerciais.</p>
+              <h3>Buscando músicas completas sincronizadas...</h3>
+              <p>Filtrando apenas faixas completas (sem previews de 30s).</p>
             </div>
-          ) : onlineError ? (
-            <div className="empty-state">
-              <Globe size={38} />
-              <h3>Ops!</h3>
-              <p>{onlineError}</p>
-            </div>
-          ) : (
+          ) : customSearchResults !== null ? (
             <div className="song-grid">
-              {onlineResults.map((entry) => {
+              {customSearchResults.map((entry) => {
                 const isFav = favoriteSet.has(entry.id);
                 const audioBadge =
                   entry.audioMode === 'full'
                     ? 'Áudio Completo • Sem Anúncios'
-                    : entry.audioMode === 'preview'
-                      ? 'Áudio Rápido 30s • Sem Anúncios'
-                      : 'Base Musical + Letra LRC';
+                    : 'Música Completa • Letra LRC';
                 const audioBadgeCls =
-                  entry.audioMode === 'full'
-                    ? 'audio-badge-full'
-                    : entry.audioMode === 'preview'
-                      ? 'audio-badge-preview'
-                      : 'audio-badge-synth';
+                  entry.audioMode === 'full' ? 'audio-badge-full' : 'audio-badge-synth';
 
                 return (
                   <article
@@ -412,7 +511,7 @@ export function SongGallery({
 
                       <div className="online-banner-bottom">
                         <span className="badge-glass">
-                          {entry.hasSyncedLyrics ? 'Letra Sincronizada ✓' : 'Áudio Direto'}
+                          Letra Completa ✓ {entry.firstLyricSec ? `• 1ª voz ${formatDuration(entry.firstLyricSec)}` : ''}
                         </span>
                       </div>
                     </div>
@@ -423,8 +522,7 @@ export function SongGallery({
 
                       <div className="song-card-meta">
                         <span>
-                          <Clock size={13} />{' '}
-                          {formatDuration(entry.audioMode === 'preview' ? 30 : entry.duration)}
+                          <Clock size={13} /> {formatDuration(entry.duration)}
                         </span>
                         <span>{entry.genre}</span>
                       </div>
@@ -432,13 +530,92 @@ export function SongGallery({
                       <div className="song-card-footer">
                         <span className="song-card-cta">
                           <Sliders size={15} />
-                          Escolher tom e cantar agora
+                          Escolher tom e cantar completa
                         </span>
                       </div>
                     </div>
                   </article>
                 );
               })}
+            </div>
+          ) : (
+            /* Top 200 Karaoke Directory (Alphabetical or By Artist) */
+            <div className="top200-container">
+              <div className="top200-summary-bar">
+                <span>
+                  Exibindo <strong>{sortedTop200.length}</strong> de {TOP_200_KARAOKE.length} músicas
+                  completas ({onlineSort === 'artist' ? 'ordenadas por Artista' : 'em Ordem Alfabética A–Z'})
+                </span>
+              </div>
+
+              {sortedTop200.length === 0 ? (
+                <div className="empty-state">
+                  <Music2 size={38} />
+                  <h3>Nenhuma das 200 músicas bate com esse filtro</h3>
+                  <p>
+                    Clique em <strong>Buscar Online</strong> acima para procurar essa música no
+                    banco completo LRCLIB + Audius!
+                  </p>
+                </div>
+              ) : (
+                <div className="top200-list">
+                  {sortedTop200.map((item) => {
+                    const isLoading = loadingTopId === item.id;
+                    const best = bestScores[item.id];
+                    const plays = playCounts[item.id] ?? 0;
+
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="top200-row"
+                        disabled={loadingTopId !== null}
+                        onClick={() => void handleOpenTop200Song(item)}
+                      >
+                        <div className="top200-letter-tag">
+                          {firstLetterOf(onlineSort === 'artist' ? item.artist : item.title)}
+                        </div>
+
+                        <div className="top200-main">
+                          <strong className="top200-song-title">
+                            {onlineSort === 'artist' ? item.artist : item.title}
+                          </strong>
+                          <span className="top200-song-sub">
+                            {onlineSort === 'artist' ? item.title : item.artist} • {item.genre}
+                          </span>
+                        </div>
+
+                        <div className="top200-meta">
+                          <span className="top200-key-pill">
+                            Tom {formatKeyShort(item.baseKeyIndex, item.mode)}
+                          </span>
+                          {plays > 0 && (
+                            <span className="plays-badge">
+                              <Flame size={11} /> {plays}x
+                            </span>
+                          )}
+                          {best !== undefined && (
+                            <span className="best-score-pill">{best}/100</span>
+                          )}
+                          <span className="top200-play-pill">
+                            {isLoading ? (
+                              <>
+                                <Loader2 size={14} className="spin" />
+                                <span>Carregando...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Play size={13} />
+                                <span>Cantar</span>
+                              </>
+                            )}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -455,7 +632,7 @@ export function SongGallery({
               ? 'Clique no coração ❤️ em qualquer música (ou cante uma faixa) para montar automaticamente sua playlist de favoritas e mais tocadas.'
               : tab === 'imported'
                 ? 'Você ainda não importou nenhuma faixa própria. Clique em "Importar MP3" para enviar um áudio e letra LRC.'
-                : 'Tente outro termo de busca ou procure no Banco Online.'}
+                : 'Tente outro termo de busca ou abra o Top 200 no Banco Online.'}
           </p>
           {tab === 'imported' && (
             <button type="button" className="btn btn-primary" onClick={onOpenImport}>
@@ -464,9 +641,9 @@ export function SongGallery({
             </button>
           )}
           {tab === 'favorites' && (
-            <button type="button" className="btn btn-primary" onClick={() => setTab('all')}>
-              <Music2 size={16} />
-              <span>Explorar Galeria</span>
+            <button type="button" className="btn btn-primary" onClick={() => setTab('online')}>
+              <Globe size={16} />
+              <span>Explorar Top 200 dos Karaokês</span>
             </button>
           )}
         </div>
@@ -510,7 +687,7 @@ export function SongGallery({
                       {song.source === 'imported'
                         ? 'Importada'
                         : song.source === 'online'
-                          ? 'Online'
+                          ? 'Online Completa'
                           : song.genre}
                     </span>
                     <div className="card-top-right-actions">

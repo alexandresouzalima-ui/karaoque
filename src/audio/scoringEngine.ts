@@ -24,6 +24,7 @@ export const ALMOST_CENTS = 280;
 export class KaraokeScoringEngine {
   private notes: MelodyNote[];
   private semitoneShift: number;
+  private rampSamples: number;
 
   private weightedScoreSum = 0;
   private totalActiveSamples = 0;
@@ -46,6 +47,11 @@ export class KaraokeScoringEngine {
   constructor(notes: MelodyNote[], semitoneShift: number) {
     this.notes = notes;
     this.semitoneShift = semitoneShift;
+    // Progressive score ramp so the 5 The Voice judges (10, 20, 50, 70, 90)
+    // turn dramatically as the singer builds their performance through the song!
+    const totalVocalSeconds = notes.reduce((acc, n) => acc + n.duration, 0);
+    const rampSeconds = Math.max(8, Math.min(totalVocalSeconds * 0.82, 55));
+    this.rampSamples = Math.round(rampSeconds * 28);
   }
 
   reset(): void {
@@ -156,16 +162,20 @@ export class KaraokeScoringEngine {
     return { quality, centsError, targetMidi };
   }
 
-  getSnapshot(): ScoreSnapshot {
+  getSnapshot(isFinal = false): ScoreSnapshot {
     let score = 0;
     if (this.totalActiveSamples > 0 && this.voicedActiveSamples > 0) {
+      const denom = isFinal
+        ? this.totalActiveSamples
+        : Math.max(this.totalActiveSamples, this.rampSamples);
       const linearRatio = Math.max(
         0,
-        Math.min(1, this.weightedScoreSum / this.totalActiveSamples),
+        Math.min(1, this.weightedScoreSum / denom),
       );
-      // Friendly karaoke boost curve: keeps silence low while rewarding active singing with higher scores
+      // Friendly karaoke boost curve: builds smoothly during singing so the 5 judges
+      // turn progressively at 10, 20, 50, 70, and 90!
       const boosted = Math.pow(linearRatio, 0.72);
-      const comboBonus = Math.min(0.05, this.maxCombo * 0.0008);
+      const comboBonus = Math.min(0.06, this.maxCombo * 0.0009);
       score = Math.max(0, Math.min(100, Math.round((boosted + comboBonus) * 100)));
     }
 

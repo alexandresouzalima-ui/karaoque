@@ -2757,3 +2757,1429 @@ button {
   color: var(--text-3);
   margin-right: 2px;
 }
+
+/* ==================== TOP 200 KARAOKE DIRECTORY ==================== */
+.online-search-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sort-toggle-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.alphabet-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.alpha-btn {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-3);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  transition: all 0.14s ease;
+}
+
+.alpha-btn:hover {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+.alpha-btn.active {
+  background: linear-gradient(135deg, var(--pink), var(--purple));
+  border-color: transparent;
+  color: #fff;
+}
+
+.top200-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.top200-summary-bar {
+  font-size: 0.84rem;
+  color: var(--text-3);
+}
+
+.top200-summary-bar strong {
+  color: var(--cyan);
+}
+
+.top200-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 10px;
+}
+
+.top200-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  text-align: left;
+  transition: transform 0.14s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.top200-row:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--cyan);
+  background: rgba(34, 211, 238, 0.08);
+}
+
+.top200-row:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.top200-letter-tag {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(255, 46, 147, 0.22), rgba(139, 92, 246, 0.28));
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  color: #fff;
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 800;
+  font-size: 0.92rem;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.top200-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.top200-song-title {
+  font-size: 0.94rem;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top200-song-sub {
+  font-size: 0.77rem;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top200-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.top200-key-pill {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-2);
+}
+
+.top200-play-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, var(--pink), var(--purple));
+  color: #fff;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+/* ==================== THE VOICE 5-JUDGE STAGE ==================== */
+.voice-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 260px;
+  padding: 14px 18px 12px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(185, 28, 28, 0.24), transparent 62%),
+    radial-gradient(ellipse at 50% 100%, rgba(139, 92, 246, 0.2), transparent 60%),
+    linear-gradient(180deg, #070813 0%, #100c1e 60%, #090b18 100%);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  overflow: hidden;
+}
+
+.voice-stage-all-turned {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(251, 191, 36, 0.26), transparent 60%),
+    radial-gradient(ellipse at 20% 50%, rgba(34, 211, 238, 0.16), transparent 55%),
+    radial-gradient(ellipse at 80% 50%, rgba(255, 46, 147, 0.16), transparent 55%),
+    linear-gradient(180deg, #0b0a1c 0%, #140f2c 60%, #090b18 100%);
+}
+
+.voice-spotlights {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.voice-beam {
+  height: 100%;
+  background: linear-gradient(180deg, rgba(220, 38, 38, 0.14), transparent 72%);
+  clip-path: polygon(34% 0%, 66% 0%, 95% 100%, 5% 100%);
+  opacity: 0.45;
+  transition: opacity 0.5s ease, background 0.5s ease;
+}
+
+.voice-beam.beam-lit {
+  opacity: 0.95;
+}
+
+.voice-stage-top {
+  position: relative;
+  z-index: 2;
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.voice-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(7, 8, 17, 0.72);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.voice-turn-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ef4444, #f59e0b);
+  color: #fff;
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 800;
+  font-size: 0.92rem;
+  box-shadow: 0 0 30px rgba(245, 158, 11, 0.65);
+  animation: toast-pop 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes toast-pop {
+  0% {
+    transform: scale(0.75);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.voice-judges-row {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 1080px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+  align-items: center;
+  margin: auto 0;
+}
+
+.voice-seat-col {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.dancing-notes {
+  position: absolute;
+  top: -16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  font-size: 1rem;
+  font-weight: 800;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.dancing-notes span {
+  animation: float-note 1.4s ease-in-out infinite;
+}
+.dancing-notes span:nth-child(2) {
+  animation-delay: 0.35s;
+}
+.dancing-notes span:nth-child(3) {
+  animation-delay: 0.7s;
+}
+
+@keyframes float-note {
+  0%,
+  100% {
+    transform: translateY(2px) scale(0.9);
+    opacity: 0.65;
+  }
+  50% {
+    transform: translateY(-10px) scale(1.18);
+    opacity: 1;
+  }
+}
+
+/* 3D Swivel Chair */
+.chair-scene {
+  width: 100%;
+  max-width: 175px;
+  aspect-ratio: 1 / 1.15;
+  perspective: 1000px;
+}
+
+.chair-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.85s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.chair-card.chair-turned {
+  transform: rotateY(180deg);
+}
+
+.chair-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 22px 22px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Unturned Red Chair Back */
+.chair-back {
+  background: linear-gradient(160deg, #991b1b 0%, #dc2626 42%, #7f1d1d 100%);
+  border: 2px solid rgba(254, 202, 202, 0.32);
+  box-shadow:
+    inset 0 8px 18px rgba(255, 255, 255, 0.18),
+    0 12px 28px rgba(0, 0, 0, 0.55);
+}
+
+.chair-back-shell {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 8px;
+  text-align: center;
+}
+
+.chair-back-neon {
+  position: absolute;
+  inset: 6px;
+  border-radius: 16px 16px 10px 10px;
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  pointer-events: none;
+}
+
+.chair-back-v {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 2.2rem;
+  font-weight: 800;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.24);
+}
+
+.chair-threshold-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 10px;
+  background: rgba(7, 8, 17, 0.56);
+  border: 1px solid rgba(254, 202, 202, 0.35);
+}
+
+.chair-threshold-badge span {
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  color: #fecaca;
+  font-weight: 700;
+}
+
+.chair-threshold-badge strong {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.35rem;
+  line-height: 1.05;
+  color: #fff;
+}
+
+.chair-back-name {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #fee2e2;
+}
+
+.chair-buzzer-base {
+  height: 18px;
+  background: rgba(7, 8, 17, 0.55);
+  display: grid;
+  place-items: center;
+}
+
+.buzzer-btn-off {
+  width: 24px;
+  height: 8px;
+  border-radius: 999px;
+  background: #ef4444;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.85);
+}
+
+/* Turned Chair Front (Judge Dancing!) */
+.chair-front {
+  transform: rotateY(180deg);
+  background: linear-gradient(180deg, #b91c1c 0%, #7f1d1d 68%, #1e1b4b 100%);
+  border: 2.5px solid var(--cyan);
+}
+
+.chair-front-cushion {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 6px 6px 0;
+  background: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.22), transparent 68%);
+  overflow: hidden;
+}
+
+.judge-dancer-wrap {
+  width: 88%;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transition: transform 0.12s ease;
+}
+
+.judge-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.chair-front-footer {
+  padding: 5px 6px 6px;
+  background: rgba(7, 8, 17, 0.82);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+}
+
+.judge-front-name {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #fff;
+  line-height: 1.15;
+}
+
+.judge-front-role {
+  font-size: 0.64rem;
+  color: var(--text-3);
+}
+
+/* Iconic Glowing Floor Sign ("EU QUERO VOCÊ!") */
+.voice-floor-sign {
+  width: 100%;
+  max-width: 175px;
+  text-align: center;
+  padding: 5px 6px;
+  border-radius: 9px;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  background: rgba(127, 29, 29, 0.42);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+  transition: all 0.35s ease;
+}
+
+.voice-floor-sign.lit {
+  background: linear-gradient(90deg, #ffffff, #fef08a);
+  color: #090b18;
+  animation: floor-sign-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes floor-sign-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+}
+
+/* Continuous Dancing Keyframes for All 5 Judges Once Turned! */
+.dance-groove-1 {
+  animation: judge-bounce 0.62s ease-in-out infinite;
+}
+.dance-groove-2 {
+  animation: judge-sway 0.72s ease-in-out infinite;
+}
+.dance-groove-3 {
+  animation: judge-bounce 0.68s ease-in-out infinite 0.12s;
+}
+.dance-groove-4 {
+  animation: judge-sway 0.58s ease-in-out infinite 0.08s;
+}
+.dance-groove-5 {
+  animation: judge-party 0.65s ease-in-out infinite;
+}
+
+.chair-turned .judge-arm-left {
+  transform-origin: 34px 86px;
+  animation: arm-wave-left 0.55s ease-in-out infinite alternate;
+}
+
+.chair-turned .judge-arm-right {
+  transform-origin: 86px 86px;
+  animation: arm-wave-right 0.55s ease-in-out infinite alternate;
+}
+
+.chair-turned .judge-head {
+  transform-origin: 60px 66px;
+  animation: head-bob 0.48s ease-in-out infinite alternate;
+}
+
+@keyframes judge-bounce {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-9px) rotate(2deg);
+  }
+}
+
+@keyframes judge-sway {
+  0%,
+  100% {
+    transform: translateX(-4px) rotate(-5deg);
+  }
+  50% {
+    transform: translateX(4px) translateY(-6px) rotate(5deg);
+  }
+}
+
+@keyframes judge-party {
+  0%,
+  100% {
+    transform: translateY(0) scale(1) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-10px) scale(1.06) rotate(3deg);
+  }
+}
+
+@keyframes arm-wave-left {
+  0% {
+    transform: rotate(-14deg);
+  }
+  100% {
+    transform: rotate(16deg);
+  }
+}
+
+@keyframes arm-wave-right {
+  0% {
+    transform: rotate(14deg);
+  }
+  100% {
+    transform: rotate(-16deg);
+  }
+}
+
+@keyframes head-bob {
+  0% {
+    transform: rotate(-6deg) translateY(0);
+  }
+  100% {
+    transform: rotate(6deg) translateY(-3px);
+  }
+}
+
+/* Bottom Milestone Bar & Live Sound Visualizer */
+.voice-stage-floor {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 960px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.voice-milestone-track {
+  position: relative;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: visible;
+}
+
+.voice-milestone-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ef4444, #f59e0b, #22d3ee, #34d399);
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.5);
+  transition: width 0.2s ease-out;
+}
+
+.voice-milestone-dot {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #1e1b4b;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  display: grid;
+  place-items: center;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: var(--text-3);
+  transition: all 0.25s ease;
+}
+
+.voice-milestone-dot.reached {
+  background: linear-gradient(135deg, #fbbf24, #ff2e93);
+  border-color: #fff;
+  color: #fff;
+  transform: translate(-50%, -50%) scale(1.16);
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.75);
+}
+
+.voice-eq-bars {
+  height: 20px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+}
+
+.voice-eq-bar {
+  width: 8px;
+  border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, var(--cyan), var(--pink));
+  transition: height 0.08s linear;
+}
+
+@media (max-width: 780px) {
+  .top200-list {
+    grid-template-columns: 1fr;
+  }
+
+  .voice-stage {
+    padding: 8px 8px 10px;
+  }
+
+  .voice-judges-row {
+    gap: 6px;
+  }
+
+  .chair-back-v {
+    font-size: 1.35rem;
+  }
+
+  .chair-threshold-badge {
+    padding: 3px 6px;
+  }
+
+  .chair-threshold-badge span {
+    display: none;
+  }
+
+  .chair-threshold-badge strong {
+    font-size: 0.95rem;
+  }
+
+  .chair-back-name,
+  .judge-front-role {
+    display: none;
+  }
+
+  .judge-front-name {
+    font-size: 0.64rem;
+  }
+
+  .voice-floor-sign {
+    font-size: 0.56rem;
+    padding: 3px 2px;
+  }
+}
+
+/* ==================== TOP 200 KARAOKE DIRECTORY ==================== */
+.online-search-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sort-toggle-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.alphabet-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 4px;
+}
+
+.alpha-btn {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-2);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  transition: all 0.12s ease;
+}
+
+.alpha-btn:hover {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+.alpha-btn.active {
+  background: linear-gradient(135deg, var(--pink), var(--purple));
+  border-color: transparent;
+  color: #fff;
+}
+
+.top200-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.top200-summary-bar {
+  font-size: 0.84rem;
+  color: var(--text-3);
+  padding: 0 4px;
+}
+
+.top200-summary-bar strong {
+  color: var(--cyan);
+}
+
+.top200-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 10px;
+}
+
+.top200-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  text-align: left;
+  transition: transform 0.14s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.top200-row:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--cyan);
+  background: rgba(26, 32, 66, 0.88);
+}
+
+.top200-row:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.top200-letter-tag {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 800;
+  font-size: 0.95rem;
+  color: #fff;
+  background: linear-gradient(135deg, rgba(255, 46, 147, 0.32), rgba(139, 92, 246, 0.42));
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  flex-shrink: 0;
+}
+
+.top200-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.top200-song-title {
+  font-size: 0.94rem;
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top200-song-sub {
+  font-size: 0.77rem;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top200-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.top200-key-pill {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.7rem;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--text-2);
+}
+
+.top200-play-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, var(--pink), var(--purple));
+}
+
+/* ==================== THE VOICE 5-JUDGE INTERACTIVE STAGE ==================== */
+.voice-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 16px 14px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(190, 18, 60, 0.28), transparent 60%),
+    radial-gradient(ellipse at 50% 100%, rgba(139, 92, 246, 0.22), transparent 60%),
+    linear-gradient(180deg, #090714 0%, #100c22 55%, #080a16 100%);
+  transition: background 0.6s ease;
+}
+
+.voice-stage-all-turned {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(251, 191, 36, 0.28), transparent 60%),
+    radial-gradient(ellipse at 20% 20%, rgba(34, 211, 238, 0.2), transparent 55%),
+    radial-gradient(ellipse at 80% 20%, rgba(255, 46, 147, 0.22), transparent 55%),
+    linear-gradient(180deg, #100926 0%, #160f33 55%, #090d1f 100%);
+}
+
+.voice-spotlights {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.voice-beam {
+  height: 100%;
+  background: linear-gradient(180deg, rgba(225, 29, 72, 0.11), transparent 72%);
+  clip-path: polygon(35% 0%, 65% 0%, 96% 100%, 4% 100%);
+  opacity: 0.55;
+  transition: opacity 0.45s ease, background 0.45s ease;
+}
+
+.voice-beam.beam-lit {
+  opacity: 0.95;
+  animation: beamPulse 2.4s ease-in-out infinite alternate;
+}
+
+@keyframes beamPulse {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.voice-stage-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  min-height: 34px;
+}
+
+.voice-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.74);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: var(--text-2);
+  font-size: 0.82rem;
+  font-weight: 600;
+  backdrop-filter: blur(8px);
+}
+
+.voice-turn-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ff2e93, #f59e0b);
+  color: #fff;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 0.92rem;
+  font-weight: 800;
+  box-shadow: 0 0 28px rgba(255, 46, 147, 0.65);
+  animation: toastPop 0.35s cubic-bezier(0.22, 1.3, 0.36, 1);
+}
+
+@keyframes toastPop {
+  from {
+    opacity: 0;
+    transform: scale(0.8) translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.voice-judges-row {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+  align-items: center;
+  max-width: 1080px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 8px 0;
+}
+
+.voice-seat-col {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+  justify-content: center;
+}
+
+/* Floating dancing music notes above turned chairs */
+.dancing-notes {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+  font-size: 1.05rem;
+  font-weight: 800;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.dancing-notes span {
+  animation: floatNote 1.5s ease-in-out infinite;
+}
+
+.dancing-notes span:nth-child(2) {
+  animation-delay: 0.35s;
+}
+
+.dancing-notes span:nth-child(3) {
+  animation-delay: 0.7s;
+}
+
+@keyframes floatNote {
+  0%,
+  100% {
+    transform: translateY(4px) rotate(-10deg) scale(0.95);
+    opacity: 0.65;
+  }
+  50% {
+    transform: translateY(-9px) rotate(10deg) scale(1.2);
+    opacity: 1;
+  }
+}
+
+/* 3D Flipping The Voice Chair */
+.chair-scene {
+  width: 100%;
+  max-width: 175px;
+  aspect-ratio: 0.82;
+  max-height: 235px;
+  perspective: 950px;
+}
+
+.chair-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.8s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+.chair-card.chair-turned {
+  transform: rotateY(180deg);
+}
+
+.chair-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 26px 26px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Back of chair (facing away — classic The Voice red leather chair) */
+.chair-back {
+  background: linear-gradient(160deg, #991b1b 0%, #dc2626 42%, #7f1d1d 100%);
+  border: 2.5px solid rgba(254, 202, 202, 0.4);
+  box-shadow:
+    inset 0 12px 24px rgba(255, 255, 255, 0.16),
+    0 12px 28px rgba(0, 0, 0, 0.55);
+  justify-content: space-between;
+  padding: 10px 8px 8px;
+}
+
+.chair-back-shell {
+  flex: 1;
+  border-radius: 18px 18px 12px 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  background: radial-gradient(circle at 50% 28%, rgba(248, 113, 113, 0.28), rgba(69, 10, 10, 0.62));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+  position: relative;
+}
+
+.chair-back-neon {
+  position: absolute;
+  top: 8px;
+  left: 16%;
+  right: 16%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(254, 240, 138, 0.85);
+  box-shadow: 0 0 10px rgba(254, 240, 138, 0.9);
+}
+
+.chair-back-v {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: clamp(1.3rem, 2.5vw, 2rem);
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.22);
+  line-height: 1;
+}
+
+.chair-threshold-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(7, 8, 17, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.chair-threshold-badge span {
+  font-size: 0.56rem;
+  letter-spacing: 0.06em;
+  color: #fca5a5;
+  font-weight: 700;
+}
+
+.chair-threshold-badge strong {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: clamp(1.1rem, 2.1vw, 1.5rem);
+  line-height: 1.05;
+  color: #fff;
+}
+
+.chair-back-name {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.9);
+  text-align: center;
+}
+
+.chair-buzzer-base {
+  margin-top: 6px;
+  display: flex;
+  justify-content: center;
+}
+
+.buzzer-btn-off {
+  width: 24px;
+  height: 8px;
+  border-radius: 999px;
+  background: #ef4444;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.8);
+}
+
+/* Front of chair (turned — dancing judge!) */
+.chair-front {
+  transform: rotateY(180deg);
+  background: linear-gradient(170deg, #1b1636 0%, #10142c 65%, #0b0e20 100%);
+  border: 2.5px solid var(--cyan);
+}
+
+.chair-front-cushion {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 6px 6px 0;
+  background:
+    radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.12), transparent 68%),
+    linear-gradient(180deg, rgba(220, 38, 38, 0.32), rgba(15, 23, 42, 0.4));
+  overflow: hidden;
+}
+
+.judge-dancer-wrap {
+  width: 86%;
+  max-width: 118px;
+  transform-origin: bottom center;
+}
+
+.judge-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.chair-front-footer {
+  padding: 5px 6px 7px;
+  background: rgba(7, 8, 17, 0.86);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+}
+
+.judge-front-name {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.judge-front-role {
+  font-size: 0.64rem;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Dancing Animations (every judge dances enthusiastically after turning!) */
+.dance-groove-1 {
+  animation: judgeBounce 0.56s ease-in-out infinite;
+}
+.dance-groove-2 {
+  animation: judgeSway 0.64s ease-in-out infinite;
+}
+.dance-groove-3 {
+  animation: judgeBounce 0.6s ease-in-out infinite reverse;
+}
+.dance-groove-4 {
+  animation: judgeRock 0.52s ease-in-out infinite;
+}
+.dance-groove-5 {
+  animation: judgeSway 0.54s ease-in-out infinite;
+}
+
+.is-turned .judge-head {
+  transform-origin: 60px 66px;
+  animation: headBob 0.55s ease-in-out infinite;
+}
+
+.is-turned .judge-arm-left {
+  transform-origin: 34px 86px;
+  animation: armWaveLeft 0.52s ease-in-out infinite;
+}
+
+.is-turned .judge-arm-right {
+  transform-origin: 86px 86px;
+  animation: armWaveRight 0.52s ease-in-out infinite;
+}
+
+@keyframes judgeBounce {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-9px) rotate(2.5deg);
+  }
+}
+
+@keyframes judgeSway {
+  0%,
+  100% {
+    transform: translateX(-4px) rotate(-5deg) translateY(0);
+  }
+  50% {
+    transform: translateX(4px) rotate(5deg) translateY(-7px);
+  }
+}
+
+@keyframes judgeRock {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  35% {
+    transform: translateY(-11px) rotate(-4deg) scale(1.03, 1.03);
+  }
+  70% {
+    transform: translateY(-4px) rotate(4deg) scale(1.02, 1.02);
+  }
+}
+
+@keyframes headBob {
+  0%,
+  100% {
+    transform: rotate(-6deg) translateY(0);
+  }
+  50% {
+    transform: rotate(6deg) translateY(-3px);
+  }
+}
+
+@keyframes armWaveLeft {
+  0%,
+  100% {
+    transform: rotate(-16deg);
+  }
+  50% {
+    transform: rotate(18deg);
+  }
+}
+
+@keyframes armWaveRight {
+  0%,
+  100% {
+    transform: rotate(16deg);
+  }
+  50% {
+    transform: rotate(-18deg);
+  }
+}
+
+/* Iconic Floor Sign ("EU QUERO VOCÊ!") */
+.voice-floor-sign {
+  width: 100%;
+  max-width: 170px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  text-align: center;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: clamp(0.6rem, 1.15vw, 0.76rem);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: rgba(127, 29, 29, 0.45);
+  border: 1.5px solid rgba(239, 68, 68, 0.35);
+  color: rgba(254, 202, 202, 0.75);
+  transition: all 0.35s ease;
+}
+
+.voice-floor-sign.lit {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.96), rgba(254, 240, 138, 0.96));
+  color: #090b18;
+  transform: scale(1.04);
+}
+
+/* Stage Floor Milestone Track & Voice Equalizer */
+.voice-stage-floor {
+  position: relative;
+  z-index: 2;
+  max-width: 900px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.voice-milestone-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.voice-milestone-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ef4444 0%, #f59e0b 35%, #22d3ee 72%, #34d399 100%);
+  transition: width 0.14s linear;
+}
+
+.voice-milestone-dot {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #1e1b4b;
+  border: 2px solid rgba(148, 163, 184, 0.45);
+  display: grid;
+  place-items: center;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: var(--text-3);
+  transition: all 0.3s ease;
+}
+
+.voice-milestone-dot.reached {
+  background: linear-gradient(135deg, #fbbf24, #ff2e93);
+  border-color: #fff;
+  color: #fff;
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.8);
+  transform: translate(-50%, -50%) scale(1.12);
+}
+
+.voice-eq-bars {
+  height: 20px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 5px;
+}
+
+.voice-eq-bar {
+  width: 6px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--cyan), var(--pink));
+  transition: height 0.07s linear;
+}
+
+@media (max-width: 780px) {
+  .voice-judges-row {
+    gap: 6px;
+  }
+
+  .chair-back {
+    padding: 5px 4px;
+  }
+
+  .chair-back-name,
+  .judge-front-role {
+    display: none;
+  }
+
+  .voice-floor-sign {
+    font-size: 0.55rem;
+    padding: 4px 2px;
+  }
+
+  .top200-list {
+    grid-template-columns: 1fr;
+  }
+}

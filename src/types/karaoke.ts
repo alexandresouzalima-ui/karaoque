@@ -4,7 +4,7 @@ export type Difficulty = 'Fácil' | 'Médio' | 'Difícil';
 
 export type SongSource = 'demo' | 'imported' | 'online';
 
-export type OnlineAudioMode = 'full' | 'preview' | 'synth';
+export type OnlineAudioMode = 'full' | 'synth';
 
 export interface MelodyNote {
   /** Start time in seconds */
@@ -55,10 +55,8 @@ export interface Song {
   /** Present when source === 'imported' or 'online' */
   audioUrl?: string;
   audioBuffer?: AudioBuffer;
-  /** Describes how online audio plays (full Audius stream, 30s ad-free preview, or synth backing) */
+  /** Describes how online audio plays (full Audius stream or full-length synced synth backing) */
   onlineAudioMode?: OnlineAudioMode;
-  /** Offset in seconds if using a chorus preview clip */
-  previewOffsetSec?: number;
 }
 
 export interface SessionConfig {
