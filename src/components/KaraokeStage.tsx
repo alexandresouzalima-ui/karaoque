@@ -107,7 +107,6 @@ export function KaraokeStage({
         scorerRef.current?.reset();
         setSnapshot(INITIAL_SNAPSHOT);
         setPeakScore(0);
-        setStageResetKey((k) => k + 1);
       }
       setVersePickerOpen(false);
     },
@@ -395,7 +394,6 @@ export function KaraokeStage({
           micVolume={micVolume}
           quality={snapshot.lastQuality}
           isPlaying={!isPaused && countdown === null && !isBuffering}
-          resetKey={stageResetKey}
         />
 
         {countdown !== null && micReady && (
