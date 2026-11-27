@@ -1,13 +1,27 @@
-import { useState } from 'react';
-import { X, Upload, FileAudio, FileText, Sparkles, Loader2, Search } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  X,
+  Upload,
+  FileAudio,
+  FileText,
+  Sparkles,
+  Loader2,
+  Search,
+  Clock,
+} from 'lucide-react';
 import { Difficulty, MusicalMode, Song } from '../types/karaoke';
-import { NOTE_NAMES_INTL, NOTE_NAMES_PT } from '../utils/musicTheory';
+import { formatDuration, NOTE_NAMES_INTL, NOTE_NAMES_PT } from '../utils/musicTheory';
 import {
   extractTargetNotesFromAudio,
   parseLrc,
   SAMPLE_LRC_TEMPLATE,
 } from '../utils/lrcParser';
-import { findBestSyncedLrcForAudio } from '../services/musicDatabase';
+import {
+  extractFirstLyricSec,
+  searchSyncedLrcCandidates,
+  shiftLrcTimestamps,
+  SyncedLrcCandidate,
+} from '../services/musicDatabase';
 
 interface ImportSongModalProps {
   onClose: () => void;
@@ -24,9 +38,17 @@ export function ImportSongModal({ onClose, onImported }: ImportSongModalProps) {
   const [lrcText, setLrcText] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSearchingLrc, setIsSearchingLrc] = useState(false);
+  const [lrcCandidates, setLrcCandidates] = useState<SyncedLrcCandidate[]>([]);
+  const [selectedCandidateId, setSelectedCandidateId] = useState<number | null>(null);
   const [lrcStatusMsg, setLrcStatusMsg] = useState<string | null>(null);
   const [audioDurationHint, setAudioDurationHint] = useState<number | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+
+  // Live first-lyric timestamp detected in the current LRC textarea
+  const currentFirstLyricSec = useMemo(() => {
+    if (!lrcText.includes('[')) return null;
+    return Math.round(extractFirstLyricSec(lrcText) * 10) / 10;
+  }, [lrcText]);
 
   const handleAudioChange = (file: File | null) => {
     setError(null);
@@ -37,7 +59,6 @@ export function ImportSongModal({ onClose, onImported }: ImportSongModalProps) {
         const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
         setTitle(cleanName);
       }
-      // Quickly inspect audio duration via temporary Audio element for exact LRC matching
       const url = URL.createObjectURL(file);
       const probe = new Audio(url);
       probe.onloadedmetadata = () => {
@@ -50,6 +71,15 @@ export function ImportSongModal({ onClose, onImported }: ImportSongModalProps) {
     }
   };
 
+  const applyCandidate = (cand: SyncedLrcCandidate) => {
+    setSelectedCandidateId(cand.id);
+    setLrcText(cand.syncedLyrics);
+    if (!artist.trim() && cand.artistName) setArtist(cand.artistName);
+    setLrcStatusMsg(
+      `Versão aplicada: ${cand.trackName} (${cand.albumName}) • 1ª voz em ${formatDuration(cand.firstLyricSec)} ✓`,
+    );
+  };
+
   const handleAutoFetchLrc = async () => {
     const searchStr = `${title} ${artist}`.trim();
     if (!searchStr) {
@@ -60,13 +90,10 @@ export function ImportSongModal({ onClose, onImported }: ImportSongModalProps) {
     setLrcStatusMsg(null);
     setIsSearchingLrc(true);
     try {
-      const match = await findBestSyncedLrcForAudio(searchStr, audioDurationHint);
-      if (match && match.syncedLyrics) {
-        setLrcText(match.syncedLyrics);
-        if (!artist.trim() && match.artistName) setArtist(match.artistName);
-        setLrcStatusMsg(
-          `Letra sincronizada encontrada: ${match.trackName} — ${match.artistName} ✓`,
-        );
+      const candidates = await searchSyncedLrcCandidates(searchStr, audioDurationHint);
+      setLrcCandidates(candidates);
+      if (candidates.length > 0) {
+        applyCandidate(candidates[0]);
       } else {
         setError('Não encontramos letra LRC sincronizada com esse nome. Tente simplificar o título.');
       }
@@ -74,6 +101,19 @@ export function ImportSongModal({ onClose, onImported }: ImportSongModalProps) {
       setError('Erro ao buscar letra no LRCLIB.');
     } finally {
       setIsSearchingLrc(false);
+    }
+  };
+
+  const handleShiftIntroBy = (deltaSec: number) => {
+    if (!lrcText.trim()) return;
+    setLrcText((prev) => shiftLrcTimestamps(prev, deltaSec));
+  };
+
+  const handleSetFirstVocalSec = (targetSec: number) => {
+    if (currentFirstLyricSec === null || Number.isNaN(targetSec)) return;
+    const delta = Math.max(0, targetSec) - currentFirstLyricSec;
+    if (Math.abs(delta) >= 0.05) {
+      setLrcText((prev) => shiftLrcTimestamps(prev, delta));
     }
   };
 
@@ -126,7 +166,7 @@ export function ImportSongModal({ onClose, onImported }: ImportSongModalProps) {
         accentTo: '#06b6d4',
         description:
           lyrics.length > 0
-            ? `Áudio importado com ${lyrics.length} linhas sincronizadas e barras de pitch geradas automaticamente.`
+            ? `Áudio importado com ${lyrics.length} linhas sincronizadas (1ª voz em ${formatDuration(lyrics[0].start)}).`
             : 'Áudio importado com trilha de pitch extraída automaticamente.',
         notes,
         chords: [],
@@ -161,7 +201,7 @@ export function ImportSongModal({ onClose, onImported }: ImportSongModalProps) {
               Importar Música (MP3/WAV + LRC)
             </h2>
             <p className="modal-subtitle">
-              O KaraOque? analisa automaticamente o áudio para gerar as barras de afinação!
+              Busque a letra sincronizada certa para a duração do seu áudio e ajuste o segundo da 1ª voz se precisar!
             </p>
           </div>
           <button type="button" className="icon-close-btn" onClick={onClose} aria-label="Fechar">
@@ -177,7 +217,7 @@ export function ImportSongModal({ onClose, onImported }: ImportSongModalProps) {
                 <input
                   type="text"
                   required
-                  placeholder="Ex: Evidências (Karaokê)"
+                  placeholder="Ex: Evidências"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                 />
@@ -187,7 +227,7 @@ export function ImportSongModal({ onClose, onImported }: ImportSongModalProps) {
                 <span>Artista / Versão</span>
                 <input
                   type="text"
-                  placeholder="Ex: Playback Instrumental"
+                  placeholder="Ex: Chitãozinho e Xororó"
                   value={artist}
                   onChange={(e) => setArtist(e.target.value)}
                 />
@@ -242,7 +282,10 @@ export function ImportSongModal({ onClose, onImported }: ImportSongModalProps) {
                 {audioFile ? (
                   <div>
                     <strong>{audioFile.name}</strong>
-                    <span>{(audioFile.size / (1024 * 1024)).toFixed(2)} MB • Clique para trocar</span>
+                    <span>
+                      {(audioFile.size / (1024 * 1024)).toFixed(2)} MB
+                      {audioDurationHint ? ` • Duração: ${formatDuration(audioDurationHint)}` : ''} • Clique para trocar
+                    </span>
                   </div>
                 ) : (
                   <div>
@@ -257,7 +300,7 @@ export function ImportSongModal({ onClose, onImported }: ImportSongModalProps) {
               <div className="lrc-header">
                 <span className="panel-title">
                   <FileText size={16} />
-                  Letra sincronizada (.LRC) ou texto simples
+                  Letra sincronizada (.LRC)
                 </span>
                 <div className="lrc-tools">
                   <button
@@ -288,10 +331,72 @@ export function ImportSongModal({ onClose, onImported }: ImportSongModalProps) {
                   </button>
                 </div>
               </div>
+
+              {lrcCandidates.length > 1 && (
+                <div className="lrc-candidates-box">
+                  <span className="lrc-candidates-label">
+                    Versões encontradas (escolha a que bate com sua introdução):
+                  </span>
+                  <div className="lrc-candidates-list">
+                    {lrcCandidates.map((cand) => (
+                      <button
+                        key={cand.id}
+                        type="button"
+                        className={`lrc-cand-chip ${selectedCandidateId === cand.id ? 'active' : ''}`}
+                        onClick={() => applyCandidate(cand)}
+                      >
+                        <strong>1ª voz: {formatDuration(cand.firstLyricSec)}</strong>
+                        <span>
+                          {cand.albumName}
+                          {cand.duration ? ` • ${formatDuration(cand.duration)}` : ''}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {lrcStatusMsg && <div className="mic-ready-banner">{lrcStatusMsg}</div>}
+
+              {currentFirstLyricSec !== null && (
+                <div className="intro-sync-editor">
+                  <span className="intro-sync-title">
+                    <Clock size={14} />
+                    <span>1ª voz na letra começa em:</span>
+                  </span>
+                  <div className="intro-sync-controls">
+                    <button
+                      type="button"
+                      className="sync-btn"
+                      onClick={() => handleShiftIntroBy(-1)}
+                    >
+                      -1s
+                    </button>
+                    <input
+                      type="number"
+                      step={0.5}
+                      min={0}
+                      max={180}
+                      value={currentFirstLyricSec}
+                      onChange={(e) => handleSetFirstVocalSec(Number(e.target.value))}
+                      className="intro-sec-input"
+                      aria-label="Segundo de início da primeira voz"
+                    />
+                    <span className="intro-unit">s</span>
+                    <button
+                      type="button"
+                      className="sync-btn"
+                      onClick={() => handleShiftIntroBy(1)}
+                    >
+                      +1s
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <textarea
                 rows={5}
-                placeholder={`[00:05.00] Cole aqui a letra no formato LRC...\n[00:10.50] Ou cole versos simples (1 por linha) para sincronização automática`}
+                placeholder={`[00:25.00] Cole aqui a letra no formato LRC...\nOu clique em "Buscar letra sincronizada (LRCLIB)" acima`}
                 value={lrcText}
                 onChange={(e) => setLrcText(e.target.value)}
               />

@@ -10,6 +10,7 @@ import {
   Music,
   FileText,
   Headphones,
+  Clock,
 } from 'lucide-react';
 import { SessionConfig, Song } from '../types/karaoke';
 import {
@@ -25,6 +26,8 @@ interface SongSetupModalProps {
   song: Song;
   initialShift?: number;
   selectedMicDeviceId?: string;
+  lyricDelaySec?: number;
+  onChangeLyricDelay?: (delaySec: number) => void;
   onOpenFullMicTest: () => void;
   onClose: () => void;
   onStart: (config: SessionConfig) => void;
@@ -34,6 +37,8 @@ export function SongSetupModal({
   song,
   initialShift = 0,
   selectedMicDeviceId,
+  lyricDelaySec = 0,
+  onChangeLyricDelay,
   onOpenFullMicTest,
   onClose,
   onStart,
@@ -342,11 +347,64 @@ export function SongSetupModal({
                 <span className="mono-chip">{song.notes.length} notas</span>
               </div>
 
+              {song.lyrics.length > 0 && onChangeLyricDelay && (
+                <div className="intro-sync-editor">
+                  <span className="intro-sync-title">
+                    <Clock size={14} />
+                    <span>1ª voz começa em:</span>
+                  </span>
+                  <div className="intro-sync-controls">
+                    <button
+                      type="button"
+                      className="sync-btn"
+                      onClick={() => onChangeLyricDelay(Math.round((lyricDelaySec - 1) * 10) / 10)}
+                    >
+                      -1s
+                    </button>
+                    <input
+                      type="number"
+                      step={0.5}
+                      min={0}
+                      max={300}
+                      value={Math.max(0, Math.round((song.lyrics[0].start + lyricDelaySec) * 10) / 10)}
+                      onChange={(e) => {
+                        const target = Number(e.target.value);
+                        if (!Number.isNaN(target)) {
+                          onChangeLyricDelay(Math.round((target - song.lyrics[0].start) * 10) / 10);
+                        }
+                      }}
+                      className="intro-sec-input"
+                      aria-label="Segundo de início da primeira voz"
+                    />
+                    <span className="intro-unit">s</span>
+                    <button
+                      type="button"
+                      className="sync-btn"
+                      onClick={() => onChangeLyricDelay(Math.round((lyricDelaySec + 1) * 10) / 10)}
+                    >
+                      +1s
+                    </button>
+                    {lyricDelaySec !== 0 && (
+                      <button
+                        type="button"
+                        className="sync-btn sync-btn-reset"
+                        onClick={() => onChangeLyricDelay(0)}
+                        title="Voltar ao tempo original"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div className="lyrics-preview-list">
                 {song.lyrics.length > 0 ? (
                   song.lyrics.map((line, idx) => (
                     <div key={idx} className="lyrics-preview-item">
-                      <span className="lyrics-time">{formatDuration(line.start)}</span>
+                      <span className="lyrics-time">
+                        {formatDuration(Math.max(0, line.start + lyricDelaySec))}
+                      </span>
                       <span className="lyrics-text">{line.text}</span>
                     </div>
                   ))

@@ -111,11 +111,16 @@ export function KaraokeStage({
   );
 
   const handleSnapToLine = useCallback(
-    (lineStartSec: number) => {
+    (lineStartSec: number, resetScore = false) => {
       const currentAudio = playerRef.current?.getCurrentTime() ?? uiAudioTime;
       // Make syncedLyricTime === lineStartSec right now!
       const nextDelay = currentAudio - lineStartSec;
       updateLyricDelay(nextDelay);
+      if (resetScore) {
+        scorerRef.current?.reset();
+        noteHitProgressRef.current.clear();
+        setSnapshot(INITIAL_SNAPSHOT);
+      }
       setVersePickerOpen(false);
     },
     [uiAudioTime, updateLyricDelay],
@@ -123,7 +128,8 @@ export function KaraokeStage({
 
   const handleSnapLyricsNow = useCallback(() => {
     const firstLyricStart = song.lyrics[0]?.start ?? song.notes[0]?.start ?? 0;
-    handleSnapToLine(firstLyricStart);
+    // Reset score when snapping to the 1st verse so intro delay never penalizes the singer!
+    handleSnapToLine(firstLyricStart, true);
   }, [handleSnapToLine, song.lyrics, song.notes]);
 
   const midReferenceMidi = useMemo(() => {
@@ -606,6 +612,14 @@ export function KaraokeStage({
             <button
               type="button"
               className="sync-btn"
+              title="Adiantar letra em 2 segundos"
+              onClick={() => updateLyricDelay(lyricDelaySec - 2)}
+            >
+              -2s
+            </button>
+            <button
+              type="button"
+              className="sync-btn"
               title="Adiantar letra em 0.5s (se a voz começou antes da letra)"
               onClick={() => updateLyricDelay(lyricDelaySec - 0.5)}
             >
@@ -616,7 +630,7 @@ export function KaraokeStage({
             <button
               type="button"
               className="sync-btn sync-btn-snap"
-              title="Alinhar o início da 1ª frase ao instante atual da música"
+              title="Clique quando a 1ª voz começar após a introdução (zera erros da intro e alinha na hora!)"
               onClick={handleSnapLyricsNow}
             >
               <Crosshair size={13} />
@@ -643,6 +657,14 @@ export function KaraokeStage({
             >
               <span>+0.5s</span>
               <FastForward size={13} />
+            </button>
+            <button
+              type="button"
+              className="sync-btn"
+              title="Atrasar letra em 2 segundos"
+              onClick={() => updateLyricDelay(lyricDelaySec + 2)}
+            >
+              +2s
             </button>
 
             {lyricDelaySec !== 0 && (

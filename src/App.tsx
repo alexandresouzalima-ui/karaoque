@@ -259,6 +259,8 @@ export function App() {
           song={setupSong}
           initialShift={setupInitialShift}
           selectedMicDeviceId={selectedMicDeviceId}
+          lyricDelaySec={lyricDelays[setupSong.id] ?? 0}
+          onChangeLyricDelay={(delay) => handleSaveLyricDelay(setupSong.id, delay)}
           onOpenFullMicTest={() => setMicTestOpen(true)}
           onClose={() => setSetupSong(null)}
           onStart={handleStartSession}
