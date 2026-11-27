@@ -1,0 +1,215 @@
+interface YTPlayerInstance {
+  playVideo: () => void;
+  pauseVideo: () => void;
+  stopVideo: () => void;
+  seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
+  setVolume: (volume: number) => void;
+  getCurrentTime: () => number;
+  getDuration: () => number;
+  getPlayerState: () => number;
+  destroy: () => void;
+}
+
+interface YTNamespace {
+  Player: new (
+    element: HTMLElement,
+    options: {
+      videoId: string;
+      width?: string | number;
+      height?: string | number;
+      playerVars?: Record<string, number | string>;
+      events?: {
+        onReady?: (event: { target: YTPlayerInstance }) => void;
+        onStateChange?: (event: { data: number }) => void;
+        onError?: (event: { data: number }) => void;
+      };
+    },
+  ) => YTPlayerInstance;
+  PlayerState: {
+    ENDED: number;
+    PLAYING: number;
+    PAUSED: number;
+    BUFFERING: number;
+  };
+}
+
+declare global {
+  interface Window {
+    YT?: YTNamespace;
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
+let apiLoadPromise: Promise<YTNamespace> | null = null;
+
+function loadYouTubeIframeApi(): Promise<YTNamespace> {
+  if (window.YT && window.YT.Player) {
+    return Promise.resolve(window.YT);
+  }
+  if (apiLoadPromise) return apiLoadPromise;
+
+  apiLoadPromise = new Promise<YTNamespace>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://www.youtube.com/iframe_api"]',
+    );
+
+    const prevCallback = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      prevCallback?.();
+      if (window.YT && window.YT.Player) {
+        resolve(window.YT);
+      } else {
+        reject(new Error('YouTube IFrame API indisponível.'));
+      }
+    };
+
+    if (!existing) {
+      const script = document.createElement('script');
+      script.src = 'https://www.youtube.com/iframe_api';
+      script.async = true;
+      script.onerror = () => reject(new Error('Falha ao carregar YouTube IFrame API.'));
+      document.head.appendChild(script);
+    }
+
+    window.setTimeout(() => {
+      if (window.YT && window.YT.Player) {
+        resolve(window.YT);
+      }
+    }, 4000);
+  });
+
+  return apiLoadPromise;
+}
+
+export interface StudioYouTubeCallbacks {
+  onStateChange?: (state: 'playing' | 'paused' | 'buffering' | 'ended') => void;
+  onError?: (code: number) => void;
+}
+
+export class StudioYouTubePlayer {
+  private player: YTPlayerInstance | null = null;
+  private ready = false;
+  private isPlayingState = false;
+  private isBufferingState = false;
+  private callbacks: StudioYouTubeCallbacks;
+
+  constructor(callbacks: StudioYouTubeCallbacks = {}) {
+    this.callbacks = callbacks;
+  }
+
+  async mount(container: HTMLElement, videoId: string, volume01: number): Promise<void> {
+    const YT = await loadYouTubeIframeApi();
+    this.destroy();
+
+    await new Promise<void>((resolve, reject) => {
+      const mountEl = document.createElement('div');
+      container.innerHTML = '';
+      container.appendChild(mountEl);
+
+      this.player = new YT.Player(mountEl, {
+        videoId,
+        width: '100%',
+        height: '100%',
+        playerVars: {
+          autoplay: 0,
+          controls: 1,
+          rel: 0,
+          modestbranding: 1,
+          playsinline: 1,
+          origin: window.location.origin,
+        },
+        events: {
+          onReady: (e) => {
+            this.ready = true;
+            e.target.setVolume(Math.round(Math.max(0, Math.min(1, volume01)) * 100));
+            resolve();
+          },
+          onStateChange: (e) => {
+            const st = e.data;
+            if (st === YT.PlayerState.PLAYING) {
+              this.isPlayingState = true;
+              this.isBufferingState = false;
+              this.callbacks.onStateChange?.('playing');
+            } else if (st === YT.PlayerState.BUFFERING) {
+              this.isBufferingState = true;
+              this.callbacks.onStateChange?.('buffering');
+            } else if (st === YT.PlayerState.PAUSED) {
+              this.isPlayingState = false;
+              this.isBufferingState = false;
+              this.callbacks.onStateChange?.('paused');
+            } else if (st === YT.PlayerState.ENDED) {
+              this.isPlayingState = false;
+              this.isBufferingState = false;
+              this.callbacks.onStateChange?.('ended');
+            }
+          },
+          onError: (e) => {
+            this.isPlayingState = false;
+            this.isBufferingState = false;
+            this.callbacks.onError?.(e.data);
+            if (!this.ready) reject(new Error(`Erro no playback (${e.data})`));
+          },
+        },
+      });
+    });
+  }
+
+  play(fromSec?: number): void {
+    if (!this.player || !this.ready) return;
+    if (fromSec !== undefined) {
+      this.player.seekTo(Math.max(0, fromSec), true);
+    }
+    this.player.playVideo();
+  }
+
+  pause(): void {
+    if (!this.player || !this.ready) return;
+    this.player.pauseVideo();
+  }
+
+  stop(): void {
+    if (!this.player || !this.ready) return;
+    this.player.stopVideo();
+    this.isPlayingState = false;
+    this.isBufferingState = false;
+  }
+
+  setVolume(volume01: number): void {
+    if (!this.player || !this.ready) return;
+    this.player.setVolume(Math.round(Math.max(0, Math.min(1, volume01)) * 100));
+  }
+
+  getCurrentTime(): number {
+    if (!this.player || !this.ready) return 0;
+    const t = this.player.getCurrentTime();
+    return Number.isFinite(t) && t >= 0 ? t : 0;
+  }
+
+  getDuration(): number | null {
+    if (!this.player || !this.ready) return null;
+    const d = this.player.getDuration();
+    return Number.isFinite(d) && d > 1 ? d : null;
+  }
+
+  get playing(): boolean {
+    return this.isPlayingState;
+  }
+
+  get buffering(): boolean {
+    return this.isBufferingState;
+  }
+
+  destroy(): void {
+    if (this.player) {
+      try {
+        this.player.destroy();
+      } catch {
+        // ignore
+      }
+      this.player = null;
+    }
+    this.ready = false;
+    this.isPlayingState = false;
+    this.isBufferingState = false;
+  }
+}

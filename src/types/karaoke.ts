@@ -4,7 +4,15 @@ export type Difficulty = 'Fácil' | 'Médio' | 'Difícil';
 
 export type SongSource = 'demo' | 'imported' | 'online';
 
-export type OnlineAudioMode = 'full' | 'synth';
+export type OnlineAudioMode = 'youtube_playback' | 'full' | 'synth';
+
+export interface PlaybackCandidate {
+  videoId: string;
+  title: string;
+  author: string;
+  seconds: number;
+  thumbnail?: string;
+}
 
 export interface MelodyNote {
   /** Start time in seconds */
@@ -55,20 +63,28 @@ export interface Song {
   /** Present when source === 'imported' or 'online' */
   audioUrl?: string;
   audioBuffer?: AudioBuffer;
-  /** Describes how online audio plays (full Audius stream or full-length synced synth backing) */
+  /** Describes how online audio plays (real studio YouTube playback or full Audius stream) */
   onlineAudioMode?: OnlineAudioMode;
+  /** Primary studio playback YouTube videoId for official IFrame Player */
+  youtubeVideoId?: string;
+  /** Alternative studio playback candidates user can switch between */
+  playbackCandidates?: PlaybackCandidate[];
 }
 
 export interface SessionConfig {
   song: Song;
   /** Semitone shift from -6 to +6 */
   semitoneShift: number;
-  /** Whether the synthesized melody guide plays softly during demo/synth songs */
+  /** Whether the synthesized melody guide plays softly during demo songs */
   vocalGuide: boolean;
   /** Volume of backing track (0..1) */
   backingVolume: number;
   /** Optional chosen microphone deviceId */
   micDeviceId?: string;
+  /** Optional selected studio playback videoId override */
+  selectedYoutubeVideoId?: string;
+  /** Real-time Mid-Side vocal reduction on imported stereo MP3/WAV tracks */
+  removeVocals?: boolean;
 }
 
 export type PitchQuality = 'perfect' | 'good' | 'almost' | 'off' | 'silent';

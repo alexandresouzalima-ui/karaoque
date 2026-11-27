@@ -6,6 +6,7 @@ export interface SongPlayerOptions {
   semitoneShift: number;
   vocalGuide: boolean;
   backingVolume: number;
+  removeVocals?: boolean;
 }
 
 /**
@@ -31,7 +32,6 @@ export class SongPlayer {
   private schedulerTimer: number | null = null;
   private nextNoteIdx = 0;
   private nextChordIdx = 0;
-  private nextBeatIdx = 0;
   private activeNodes = new Set<AudioScheduledSourceNode>();
 
   // Imported audio state
@@ -315,22 +315,53 @@ export class SongPlayer {
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.playbackRate.value = this.playbackRate;
-    src.connect(this.backingGain);
+
+    // Optional real-time Mid-Side vocal reduction (turns stereo studio MP3 into instrumental playback!)
+    if (this.options.removeVocals && buffer.numberOfChannels >= 2) {
+      const splitter = ctx.createChannelSplitter(2);
+      const invertR = ctx.createGain();
+      invertR.gain.value = -1;
+
+      // Side signal (L - R) cancels center-panned lead vocals while keeping stereo instruments!
+      const sideMix = ctx.createGain();
+      sideMix.gain.value = 0.85;
+      const sideHighpass = ctx.createBiquadFilter();
+      sideHighpass.type = 'highpass';
+      sideHighpass.frequency.value = 180;
+
+      // Preserve warm mono bass (< 180Hz) so kick drum & bassline stay punchy!
+      const bassLowpass = ctx.createBiquadFilter();
+      bassLowpass.type = 'lowpass';
+      bassLowpass.frequency.value = 180;
+      const bassGain = ctx.createGain();
+      bassGain.gain.value = 0.9;
+
+      src.connect(splitter);
+      splitter.connect(sideMix, 0);
+      splitter.connect(invertR, 1);
+      invertR.connect(sideMix);
+      sideMix.connect(sideHighpass);
+      sideHighpass.connect(this.backingGain);
+
+      src.connect(bassLowpass);
+      bassLowpass.connect(bassGain);
+      bassGain.connect(this.backingGain);
+    } else {
+      src.connect(this.backingGain);
+    }
+
     src.start(0, Math.min(offsetSec, Math.max(0, buffer.duration - 0.05)));
     this.bufferSource = src;
   }
 
   private startDemoScheduler(fromTime: number): void {
     const { song } = this.options;
-    const beatDur = 60 / song.bpm;
 
     this.nextNoteIdx = song.notes.findIndex((n) => n.start + n.duration > fromTime);
     if (this.nextNoteIdx === -1) this.nextNoteIdx = song.notes.length;
 
     this.nextChordIdx = song.chords.findIndex((c) => c.start + c.duration > fromTime);
     if (this.nextChordIdx === -1) this.nextChordIdx = song.chords.length;
-
-    this.nextBeatIdx = Math.ceil(fromTime / beatDur);
 
     const scheduleAhead = () => {
       if (!this.isPlaying || !this.ctx) return;
@@ -376,17 +407,6 @@ export class SongPlayer {
         );
       }
 
-      // 3. Schedule subtle rhythmic pulse (kick/hat click)
-      while (
-        this.nextBeatIdx * beatDur <= lookaheadEnd &&
-        this.nextBeatIdx * beatDur < song.duration - 0.5
-      ) {
-        const beatTime = this.nextBeatIdx * beatDur;
-        const isDownbeat = this.nextBeatIdx % 4 === 0;
-        this.nextBeatIdx++;
-        if (beatTime < nowSongTime - 0.02) continue;
-        this.triggerPulse(this.startCtxTime + beatTime, isDownbeat);
-      }
     };
 
     scheduleAhead();
@@ -495,27 +515,6 @@ export class SongPlayer {
       bassOsc.start(ctxStart);
       bassOsc.stop(ctxStart + duration + 0.08);
     }
-  }
-
-  private triggerPulse(ctxStart: number, isDownbeat: boolean): void {
-    if (!this.ctx || !this.backingGain) return;
-    const osc = this.ctx.createOscillator();
-    const env = this.ctx.createGain();
-
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(isDownbeat ? 115 : 820, ctxStart);
-    osc.frequency.exponentialRampToValueAtTime(isDownbeat ? 48 : 300, ctxStart + 0.055);
-
-    env.gain.setValueAtTime(0.0001, ctxStart);
-    env.gain.linearRampToValueAtTime(isDownbeat ? 0.14 : 0.03, ctxStart + 0.006);
-    env.gain.exponentialRampToValueAtTime(0.0001, ctxStart + 0.07);
-
-    osc.connect(env);
-    env.connect(this.backingGain);
-
-    this.trackNode(osc);
-    osc.start(ctxStart);
-    osc.stop(ctxStart + 0.08);
   }
 
   private trackNode(node: AudioScheduledSourceNode): void {

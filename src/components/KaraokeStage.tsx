@@ -16,6 +16,7 @@ import {
   FastForward,
   ListMusic,
   X,
+  RefreshCw,
 } from 'lucide-react';
 import {
   ScoreSnapshot,
@@ -25,6 +26,7 @@ import {
 import { MicrophonePitchDetector } from '../audio/pitchDetector';
 import { KaraokeScoringEngine } from '../audio/scoringEngine';
 import { SongPlayer } from '../audio/songPlayer';
+import { StudioYouTubePlayer } from '../audio/youtubePlayer';
 import {
   formatDuration,
   formatKeyShort,
@@ -64,6 +66,19 @@ export function KaraokeStage({
   onFinish,
 }: KaraokeStageProps) {
   const { song, semitoneShift } = config;
+  const playbackList = useMemo(() => {
+    const cands = song.playbackCandidates ?? [];
+    const initialId = config.selectedYoutubeVideoId ?? song.youtubeVideoId;
+    if (!initialId) return [];
+    const ordered = cands.filter((c) => c.videoId === initialId);
+    const rest = cands.filter((c) => c.videoId !== initialId);
+    if (ordered.length > 0) return [...ordered, ...rest];
+    return [{ videoId: initialId, title: song.title, author: song.artist, seconds: song.duration }, ...rest];
+  }, [config.selectedYoutubeVideoId, song]);
+
+  const usesYouTubePlayback = playbackList.length > 0;
+  const [playbackIdx, setPlaybackIdx] = useState(0);
+  const activePlayback = playbackList[playbackIdx] ?? null;
 
   const [countdown, setCountdown] = useState<number | null>(3);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -71,13 +86,14 @@ export function KaraokeStage({
   const [vocalGuideOn, setVocalGuideOn] = useState(config.vocalGuide);
   const [micReady, setMicReady] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
 
   const [lyricDelaySec, setLyricDelaySec] = useState(initialLyricDelay);
   const [versePickerOpen, setVersePickerOpen] = useState(false);
   const lyricDelayRef = useRef(initialLyricDelay);
 
   const [uiAudioTime, setUiAudioTime] = useState(0);
-  const [uiDuration, setUiDuration] = useState(song.duration);
+  const [uiDuration, setUiDuration] = useState(activePlayback?.seconds ?? song.duration);
   const [micVolume, setMicVolume] = useState(0);
   const [detectedNote, setDetectedNote] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<ScoreSnapshot>(INITIAL_SNAPSHOT);
@@ -85,6 +101,8 @@ export function KaraokeStage({
 
   const detectorRef = useRef<MicrophonePitchDetector | null>(null);
   const playerRef = useRef<SongPlayer | null>(null);
+  const ytPlayerRef = useRef<StudioYouTubePlayer | null>(null);
+  const ytContainerRef = useRef<HTMLDivElement | null>(null);
   const scorerRef = useRef<KaraokeScoringEngine | null>(null);
   const finishedRef = useRef(false);
 
@@ -98,9 +116,16 @@ export function KaraokeStage({
     [onSaveLyricDelay, song.id],
   );
 
+  const getActiveAudioTime = useCallback((): number => {
+    if (usesYouTubePlayback && ytPlayerRef.current) {
+      return ytPlayerRef.current.getCurrentTime();
+    }
+    return playerRef.current?.getCurrentTime() ?? uiAudioTime;
+  }, [uiAudioTime, usesYouTubePlayback]);
+
   const handleSnapToLine = useCallback(
     (lineStartSec: number, resetScore = false) => {
-      const currentAudio = playerRef.current?.getCurrentTime() ?? uiAudioTime;
+      const currentAudio = getActiveAudioTime();
       const nextDelay = currentAudio - lineStartSec;
       updateLyricDelay(nextDelay);
       if (resetScore) {
@@ -110,7 +135,7 @@ export function KaraokeStage({
       }
       setVersePickerOpen(false);
     },
-    [uiAudioTime, updateLyricDelay],
+    [getActiveAudioTime, updateLyricDelay],
   );
 
   const handleSnapLyricsNow = useCallback(() => {
@@ -122,6 +147,7 @@ export function KaraokeStage({
     if (finishedRef.current) return;
     finishedRef.current = true;
     playerRef.current?.stop();
+    ytPlayerRef.current?.stop();
     detectorRef.current?.stop();
 
     const finalSnap = scorerRef.current?.getSnapshot(true) ?? INITIAL_SNAPSHOT;
@@ -133,25 +159,38 @@ export function KaraokeStage({
     });
   }, [onFinish, semitoneShift, song]);
 
-  const initAudioAndStart = useCallback(async () => {
+  const handleSwitchPlayback = useCallback(() => {
+    if (playbackList.length <= 1) return;
+    setPlaybackError(null);
+    setPlaybackIdx((idx) => (idx + 1) % playbackList.length);
+  }, [playbackList.length]);
+
+  const initMicAndEngine = useCallback(async () => {
     setMicError(null);
+    setPlaybackError(null);
     finishedRef.current = false;
     setSnapshot(INITIAL_SNAPSHOT);
     setPeakScore(0);
     setUiAudioTime(0);
-    setUiDuration(song.duration);
 
-    scorerRef.current = new KaraokeScoringEngine(song.notes, semitoneShift);
+    scorerRef.current = new KaraokeScoringEngine(song.notes, semitoneShift, {
+      scaleAware: song.source === 'online',
+      baseKeyIndex: song.baseKeyIndex,
+      mode: song.mode,
+    });
 
-    if (!playerRef.current) {
-      playerRef.current = new SongPlayer({
-        song,
-        semitoneShift,
-        vocalGuide: vocalGuideOn,
-        backingVolume: config.backingVolume,
-      });
-    } else {
-      playerRef.current.stop();
+    if (!usesYouTubePlayback) {
+      if (!playerRef.current) {
+        playerRef.current = new SongPlayer({
+          song,
+          semitoneShift,
+          vocalGuide: vocalGuideOn,
+          backingVolume: config.backingVolume,
+          removeVocals: config.removeVocals,
+        });
+      } else {
+        playerRef.current.stop();
+      }
     }
 
     if (!detectorRef.current) {
@@ -171,43 +210,124 @@ export function KaraokeStage({
           : 'Permita o acesso ao microfone no navegador para calcular sua nota de afinação.',
       );
     }
-  }, [config.backingVolume, config.micDeviceId, semitoneShift, song, vocalGuideOn]);
+  }, [
+    config.backingVolume,
+    config.micDeviceId,
+    config.removeVocals,
+    semitoneShift,
+    song,
+    usesYouTubePlayback,
+    vocalGuideOn,
+  ]);
 
   useEffect(() => {
-    void initAudioAndStart();
+    void initMicAndEngine();
     return () => {
       playerRef.current?.dispose();
       playerRef.current = null;
+      ytPlayerRef.current?.destroy();
+      ytPlayerRef.current = null;
       detectorRef.current?.stop();
       detectorRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 3-2-1 countdown timer — then await real audio onset before advancing clock
+  // Mount YouTube official studio playback whenever activePlayback changes
+  useEffect(() => {
+    if (!usesYouTubePlayback || !activePlayback || !ytContainerRef.current) return;
+
+    let cancelled = false;
+    setIsBuffering(true);
+    setPlaybackError(null);
+    setUiDuration(activePlayback.seconds || song.duration);
+
+    const yt = new StudioYouTubePlayer({
+      onStateChange: (state) => {
+        if (cancelled) return;
+        if (state === 'playing') {
+          setIsBuffering(false);
+          setIsPaused(false);
+        } else if (state === 'buffering') {
+          setIsBuffering(true);
+        } else if (state === 'paused') {
+          setIsPaused(true);
+        } else if (state === 'ended') {
+          finishSession();
+        }
+      },
+      onError: () => {
+        if (cancelled) return;
+        // Automatically switch to the next studio playback if a video blocks embedding!
+        if (playbackIdx + 1 < playbackList.length) {
+          setPlaybackIdx((i) => i + 1);
+        } else {
+          setIsBuffering(false);
+          setPlaybackError(
+            'Este playback não permitiu reprodução embutida. Clique em "Trocar Playback" ou escolha outro na lista.',
+          );
+        }
+      },
+    });
+
+    ytPlayerRef.current?.destroy();
+    ytPlayerRef.current = yt;
+
+    void yt
+      .mount(ytContainerRef.current, activePlayback.videoId, config.backingVolume)
+      .then(() => {
+        if (cancelled) return;
+        setIsBuffering(false);
+        // If countdown already finished (e.g. user switched playback mid-song), start playing!
+        if (countdown === null && micReady) {
+          yt.play(0);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        if (playbackIdx + 1 < playbackList.length) {
+          setPlaybackIdx((i) => i + 1);
+        } else {
+          setIsBuffering(false);
+          setPlaybackError('Não foi possível carregar o playback de estúdio.');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      yt.destroy();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePlayback?.videoId]);
+
+  // 3-2-1 countdown timer
   useEffect(() => {
     if (countdown === null || !micReady) return;
     if (countdown <= 0) {
       setCountdown(null);
       setIsPaused(false);
-      const startPlayback = async () => {
-        if (!playerRef.current) return;
-        if (song.source === 'online' && song.audioUrl) {
-          setIsBuffering(true);
-        }
-        await playerRef.current.play(0);
-        setIsBuffering(false);
-        const actualDur = playerRef.current.getActualDuration();
-        if (actualDur) setUiDuration(actualDur);
-      };
-      void startPlayback();
+      if (usesYouTubePlayback) {
+        ytPlayerRef.current?.play(0);
+      } else {
+        const startLocal = async () => {
+          if (!playerRef.current) return;
+          if (song.source === 'online' && song.audioUrl) {
+            setIsBuffering(true);
+          }
+          await playerRef.current.play(0);
+          setIsBuffering(false);
+          const actualDur = playerRef.current.getActualDuration();
+          if (actualDur) setUiDuration(actualDur);
+        };
+        void startLocal();
+      }
       return;
     }
     const timer = window.setTimeout(() => {
       setCountdown((c) => (c !== null ? c - 1 : null));
     }, 750);
     return () => window.clearTimeout(timer);
-  }, [countdown, micReady, song.audioUrl, song.source]);
+  }, [countdown, micReady, song.audioUrl, song.source, usesYouTubePlayback]);
 
   // Main real-time sampling & scoring loop
   useEffect(() => {
@@ -216,16 +336,25 @@ export function KaraokeStage({
     let lastUiTs = 0;
 
     const tick = (ts: number) => {
-      const player = playerRef.current;
       const detector = detectorRef.current;
       const scorer = scorerRef.current;
 
-      if (player && player.playing && !player.buffering) {
-        const audioTime = player.getCurrentTime();
-        const effectiveDuration = player.getActualDuration() ?? song.duration;
+      const playingNow = usesYouTubePlayback
+        ? Boolean(ytPlayerRef.current?.playing && !ytPlayerRef.current?.buffering)
+        : Boolean(playerRef.current?.playing && !playerRef.current?.buffering);
+
+      if (playingNow) {
+        const audioTime = usesYouTubePlayback
+          ? (ytPlayerRef.current?.getCurrentTime() ?? 0)
+          : (playerRef.current?.getCurrentTime() ?? 0);
+
+        const effectiveDuration = usesYouTubePlayback
+          ? (ytPlayerRef.current?.getDuration() ?? activePlayback?.seconds ?? song.duration)
+          : (playerRef.current?.getActualDuration() ?? song.duration);
+
         const syncedLyricTime = audioTime - lyricDelayRef.current;
 
-        if (audioTime >= effectiveDuration - 0.05) {
+        if (!usesYouTubePlayback && audioTime >= effectiveDuration - 0.05) {
           finishSession();
           return;
         }
@@ -258,11 +387,22 @@ export function KaraokeStage({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [finishSession, song.duration]);
+  }, [activePlayback?.seconds, finishSession, song.duration, usesYouTubePlayback]);
 
   const handleTogglePause = () => {
+    if (countdown !== null || isBuffering) return;
+    if (usesYouTubePlayback) {
+      if (isPaused) {
+        ytPlayerRef.current?.play();
+        setIsPaused(false);
+      } else {
+        ytPlayerRef.current?.pause();
+        setIsPaused(true);
+      }
+      return;
+    }
     const player = playerRef.current;
-    if (!player || countdown !== null || isBuffering) return;
+    if (!player) return;
     if (isPaused) {
       void player.play();
       setIsPaused(false);
@@ -274,6 +414,7 @@ export function KaraokeStage({
 
   const handleRestart = () => {
     playerRef.current?.stop();
+    ytPlayerRef.current?.pause();
     scorerRef.current?.reset();
     setSnapshot(INITIAL_SNAPSHOT);
     setPeakScore(0);
@@ -336,7 +477,7 @@ export function KaraokeStage({
         return { text: '↓ Desça um pouco', cls: 'almost' };
       }
     }
-    return { text: 'Solte a voz!', cls: 'off' };
+    return { text: 'Cante no microfone', cls: 'off' };
   }, [detectedNote, snapshot.activeTargetMidi, snapshot.lastCentsError, snapshot.lastQuality]);
 
   const progressPct = Math.min(100, (uiAudioTime / Math.max(1, uiDuration)) * 100);
@@ -355,7 +496,9 @@ export function KaraokeStage({
             <h2 className="stage-song-title">{song.title}</h2>
             <div className="stage-song-sub">
               <span>{song.artist}</span>
-              <span className="stage-key-pill">Tom {keyBadge}</span>
+              <span className="stage-key-pill">
+                {usesYouTubePlayback ? 'Playback Estúdio' : `Tom ${keyBadge}`}
+              </span>
             </div>
           </div>
         </div>
@@ -365,7 +508,7 @@ export function KaraokeStage({
             <span>{tuningBadge.text}</span>
             {snapshot.activeTargetMidi !== null && (
               <span className="tuning-target">
-                Alvo: {midiToNoteName(snapshot.activeTargetMidi)}
+                Nota: {midiToNoteName(snapshot.activeTargetMidi)}
               </span>
             )}
           </div>
@@ -396,6 +539,31 @@ export function KaraokeStage({
           isPlaying={!isPaused && countdown === null && !isBuffering}
         />
 
+        {/* Compact Studio Playback Dock (official YouTube player for studio instrumental audio) */}
+        {usesYouTubePlayback && (
+          <div className="studio-playback-dock">
+            <div className="studio-dock-video" ref={ytContainerRef} />
+            <div className="studio-dock-meta">
+              <span className="studio-dock-title" title={activePlayback?.title}>
+                {activePlayback?.title}
+              </span>
+              {playbackList.length > 1 && (
+                <button
+                  type="button"
+                  className="sync-btn"
+                  onClick={handleSwitchPlayback}
+                  title="Testar outra versão de playback de estúdio"
+                >
+                  <RefreshCw size={12} />
+                  <span>
+                    Trocar ({playbackIdx + 1}/{playbackList.length})
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {countdown !== null && micReady && (
           <div className="stage-overlay">
             <div className="countdown-ring">
@@ -405,19 +573,40 @@ export function KaraokeStage({
           </div>
         )}
 
-        {isBuffering && countdown === null && (
+        {isBuffering && countdown === null && !playbackError && (
           <div className="stage-overlay">
             <div className="pause-card">
               <Loader2 size={32} className="spin" />
-              <h3>Carregando áudio sem anúncios...</h3>
+              <h3>Carregando playback de estúdio...</h3>
               <p className="buffering-hint">
-                A letra só começa a rolar no instante exato em que o áudio tocar.
+                Se o navegador bloquear autoplay, clique em Play no mini player no canto direito.
               </p>
             </div>
           </div>
         )}
 
-        {isPaused && countdown === null && !isBuffering && (
+        {playbackError && (
+          <div className="stage-overlay">
+            <div className="mic-error-card">
+              <AlertTriangle size={34} />
+              <h3>Playback indisponível</h3>
+              <p>{playbackError}</p>
+              <div className="pause-actions">
+                {playbackList.length > 1 && (
+                  <button type="button" className="btn btn-primary" onClick={handleSwitchPlayback}>
+                    <RefreshCw size={16} />
+                    <span>Testar outro playback</span>
+                  </button>
+                )}
+                <button type="button" className="btn btn-ghost" onClick={onExit}>
+                  Voltar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isPaused && countdown === null && !isBuffering && !playbackError && (
           <div className="stage-overlay">
             <div className="pause-card">
               <h3>Música Pausada</h3>
@@ -479,7 +668,7 @@ export function KaraokeStage({
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => void initAudioAndStart()}
+                  onClick={() => void initMicAndEngine()}
                 >
                   <Mic size={16} />
                   <span>Tentar novamente</span>
@@ -493,7 +682,7 @@ export function KaraokeStage({
         )}
       </div>
 
-      {/* Synchronized Lyrics Display with progressive karaoke sweep */}
+      {/* Synchronized Lyrics Display */}
       <div className="stage-lyrics-panel">
         <div className="lyric-active">
           {activeLine ? (
@@ -522,7 +711,7 @@ export function KaraokeStage({
               '♪ Prepare-se para entrar... ♪'
             )
           ) : (
-            '♪ Finalizando... ♪'
+            '♪ Cante acompanhando o playback de estúdio ♪'
           )}
         </div>
         <div className="lyric-next">
@@ -546,7 +735,6 @@ export function KaraokeStage({
             <button
               type="button"
               className="sync-btn"
-              title="Adiantar letra em 2 segundos"
               onClick={() => updateLyricDelay(lyricDelaySec - 2)}
             >
               -2s
@@ -554,7 +742,6 @@ export function KaraokeStage({
             <button
               type="button"
               className="sync-btn"
-              title="Adiantar letra em 0.5s"
               onClick={() => updateLyricDelay(lyricDelaySec - 0.5)}
             >
               <Rewind size={13} />
@@ -575,7 +762,6 @@ export function KaraokeStage({
               <button
                 type="button"
                 className="sync-btn sync-btn-verse"
-                title="Escolher exatamente qual verso está tocando agora"
                 onClick={() => setVersePickerOpen((v) => !v)}
               >
                 <ListMusic size={13} />
@@ -586,7 +772,6 @@ export function KaraokeStage({
             <button
               type="button"
               className="sync-btn"
-              title="Atrasar letra em 0.5s"
               onClick={() => updateLyricDelay(lyricDelaySec + 0.5)}
             >
               <span>+0.5s</span>
@@ -595,7 +780,6 @@ export function KaraokeStage({
             <button
               type="button"
               className="sync-btn"
-              title="Atrasar letra em 2 segundos"
               onClick={() => updateLyricDelay(lyricDelaySec + 2)}
             >
               +2s
@@ -605,7 +789,6 @@ export function KaraokeStage({
               <button
                 type="button"
                 className="sync-btn sync-btn-reset"
-                title="Voltar sincronia original (0.0s)"
                 onClick={() => updateLyricDelay(0)}
               >
                 {lyricDelaySec > 0 ? `+${lyricDelaySec.toFixed(1)}s` : `${lyricDelaySec.toFixed(1)}s`} ✕
@@ -647,7 +830,7 @@ export function KaraokeStage({
               <span className="hide-mobile">Reiniciar</span>
             </button>
 
-            {(song.source === 'demo' || song.onlineAudioMode === 'synth') && (
+            {song.source === 'demo' && (
               <button
                 type="button"
                 className={`btn btn-sm ${vocalGuideOn ? 'btn-secondary' : 'btn-ghost'}`}

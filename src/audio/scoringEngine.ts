@@ -1,11 +1,12 @@
 import {
   MelodyNote,
+  MusicalMode,
   PitchQuality,
   PitchReading,
   ScoreSnapshot,
   TimelineBucket,
 } from '../types/karaoke';
-import { centsDiffOctaveInvariant } from '../utils/musicTheory';
+import { centsDiffOctaveInvariant, centsDiffToScale } from '../utils/musicTheory';
 
 /**
  * Fun / Karaoke-friendly pitch tolerances (relaxed for enjoyable social singing):
@@ -21,10 +22,20 @@ export const ALMOST_CENTS = 280;
  * Evaluates live vocal pitch frames against transposed song melody notes
  * and computes a fun, generous 0–100 score.
  */
+export interface ScoringScaleOptions {
+  /** When true (online studio playbacks without exact MIDI transcription), evaluate pitch against the song's musical scale! */
+  scaleAware?: boolean;
+  baseKeyIndex?: number;
+  mode?: MusicalMode;
+}
+
 export class KaraokeScoringEngine {
   private notes: MelodyNote[];
   private semitoneShift: number;
   private rampSamples: number;
+  private scaleAware: boolean;
+  private baseKeyIndex: number;
+  private mode: MusicalMode;
 
   private weightedScoreSum = 0;
   private totalActiveSamples = 0;
@@ -44,9 +55,12 @@ export class KaraokeScoringEngine {
   private bucketSizeSec = 2;
   private bucketSums = new Map<number, { sum: number; count: number }>();
 
-  constructor(notes: MelodyNote[], semitoneShift: number) {
+  constructor(notes: MelodyNote[], semitoneShift: number, options?: ScoringScaleOptions) {
     this.notes = notes;
     this.semitoneShift = semitoneShift;
+    this.scaleAware = Boolean(options?.scaleAware);
+    this.baseKeyIndex = options?.baseKeyIndex ?? 0;
+    this.mode = options?.mode ?? 'Maior';
     // Progressive score ramp so the 5 The Voice judges (10, 20, 50, 70, 90)
     // turn dramatically as the singer builds their performance through the song!
     const totalVocalSeconds = notes.reduce((acc, n) => acc + n.duration, 0);
@@ -95,7 +109,7 @@ export class KaraokeScoringEngine {
       return { quality: 'silent', centsError: null, targetMidi: null };
     }
 
-    const targetMidi = activeNote.midi + this.semitoneShift;
+    let targetMidi = activeNote.midi + this.semitoneShift;
     this.activeTargetMidi = targetMidi;
     this.totalActiveSamples += 1;
 
@@ -105,7 +119,20 @@ export class KaraokeScoringEngine {
 
     if (reading.midi !== null) {
       this.voicedActiveSamples += 1;
-      centsError = centsDiffOctaveInvariant(reading.midi, targetMidi);
+      if (this.scaleAware) {
+        // Evaluate sung pitch against the song's real musical scale so singing the real melody
+        // over a studio playback scores accurately!
+        const scaleEval = centsDiffToScale(
+          reading.midi,
+          this.baseKeyIndex + this.semitoneShift,
+          this.mode,
+        );
+        centsError = scaleEval.cents;
+        targetMidi = scaleEval.nearestMidi;
+        this.activeTargetMidi = targetMidi;
+      } else {
+        centsError = centsDiffOctaveInvariant(reading.midi, targetMidi);
+      }
       const absCents = Math.abs(centsError);
 
       if (absCents <= PERFECT_CENTS) {

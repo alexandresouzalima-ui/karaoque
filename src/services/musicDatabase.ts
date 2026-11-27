@@ -1,4 +1,12 @@
-import { ChordEvent, LyricLine, MelodyNote, MusicalMode, OnlineAudioMode, Song } from '../types/karaoke';
+import {
+  ChordEvent,
+  LyricLine,
+  MelodyNote,
+  MusicalMode,
+  OnlineAudioMode,
+  PlaybackCandidate,
+  Song,
+} from '../types/karaoke';
 import { TopKaraokeItem } from '../data/top200Karaoke';
 import { parseLrc } from '../utils/lrcParser';
 import { MAJOR_SCALE_INTERVALS, MINOR_SCALE_INTERVALS } from '../utils/musicTheory';
@@ -45,6 +53,8 @@ export interface OnlineCatalogEntry {
   audioUrl?: string;
   audioMode: OnlineAudioMode;
   coverUrl?: string;
+  youtubeVideoId?: string;
+  playbackCandidates?: PlaybackCandidate[];
 }
 
 export interface SyncedLrcCandidate {
@@ -118,6 +128,31 @@ async function searchMetadataOnly(query: string): Promise<ItunesArtworkTrack[]> 
     if (!res.ok) return [];
     const json = (await res.json()) as { results?: ItunesArtworkTrack[] };
     return Array.isArray(json.results) ? json.results : [];
+  } catch {
+    return [];
+  }
+}
+
+async function searchStudioPlaybacks(
+  title: string,
+  artist: string,
+  refDurationSec?: number,
+): Promise<PlaybackCandidate[]> {
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 7000);
+    const params = new URLSearchParams({
+      title,
+      artist,
+      ...(refDurationSec ? { duration: String(Math.round(refDurationSec)) } : {}),
+    });
+    const res = await fetch(`/api/playback-search?${params.toString()}`, {
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+    if (!res.ok) return [];
+    const json = (await res.json()) as { candidates?: PlaybackCandidate[] };
+    return Array.isArray(json.candidates) ? json.candidates : [];
   } catch {
     return [];
   }
@@ -399,13 +434,35 @@ export async function searchOnlineCatalog(query: string): Promise<OnlineCatalogE
     if (results.length >= 18) break;
   }
 
-  // Sort: full Audius + synced LRC first, then full synth + synced LRC
-  results.sort((a, b) => {
-    const scoreOf = (x: OnlineCatalogEntry) => (x.audioMode === 'full' ? 10 : 5);
+  // Enrich the top online search results with real studio karaoke playbacks in parallel!
+  const topToEnrich = results.slice(0, 6);
+  await Promise.all(
+    topToEnrich.map(async (entry) => {
+      if (entry.audioMode === 'full') return;
+      const playbacks = await searchStudioPlaybacks(entry.title, entry.artist, entry.duration);
+      if (playbacks.length > 0) {
+        entry.youtubeVideoId = playbacks[0].videoId;
+        entry.playbackCandidates = playbacks;
+        entry.audioMode = 'youtube_playback';
+        if (!entry.coverUrl && playbacks[0].thumbnail) {
+          entry.coverUrl = playbacks[0].thumbnail;
+        }
+      }
+    }),
+  );
+
+  // ONLY return songs that have REAL studio playback or full Audius audio (never fake piano/synth!)
+  const realAudioOnly = results.filter(
+    (r) => r.audioMode === 'youtube_playback' || r.audioMode === 'full',
+  );
+
+  realAudioOnly.sort((a, b) => {
+    const scoreOf = (x: OnlineCatalogEntry) =>
+      x.audioMode === 'youtube_playback' ? 12 : 10;
     return scoreOf(b) - scoreOf(a);
   });
 
-  return results;
+  return realAudioOnly;
 }
 
 const ACCENT_PALETTES: Array<[string, string]> = [
@@ -519,9 +576,9 @@ export function onlineEntryToSong(
   );
 
   const modeDesc =
-    entry.audioMode === 'full'
-      ? 'Música completa sem anúncios (Audius) + letra sincronizada (LRCLIB).'
-      : 'Música completa com letra sincronizada (LRCLIB) + base harmônica 100% no tempo.';
+    entry.audioMode === 'youtube_playback'
+      ? 'Playback de Estúdio (Versão Original) + letra sincronizada (LRCLIB).'
+      : 'Áudio completo sem anúncios (Audius) + letra sincronizada (LRCLIB).';
 
   return {
     id: finalId,
@@ -543,47 +600,71 @@ export function onlineEntryToSong(
     coverUrl: entry.coverUrl,
     audioUrl: entry.audioUrl,
     onlineAudioMode: entry.audioMode,
+    youtubeVideoId: entry.youtubeVideoId,
+    playbackCandidates: entry.playbackCandidates,
   };
 }
 
 /**
  * Loads a complete Song directly from any of the Top 200 Karaoke catalog entries:
- * fetches the highest-consensus full synced LRC lyrics + full-length Audius audio if available
- * (or synced full-length backing track, NEVER a 30s preview!).
+ * ALWAYS resolves real full-length studio karaoke playbacks (via /api/playback-search)
+ * paired with studio-consensus full synced LRCLIB lyrics — NEVER fake piano/synth!
  */
 export async function loadSongFromTop200Item(item: TopKaraokeItem): Promise<Song | null> {
-  const query = `${item.title} ${item.artist.split('&')[0]?.trim() ?? item.artist}`;
-  const found = await searchOnlineCatalog(query);
-  if (found.length > 0) {
-    // Pick best matching result for this item
-    let best = found[0];
-    let bestSim = -1;
-    for (const cand of found) {
-      const sim =
-        similarityScore(item.title, cand.title) * 0.7 +
-        similarityScore(item.artist, cand.artist) * 0.3 +
-        (cand.audioMode === 'full' ? 0.15 : 0);
-      if (sim > bestSim) {
-        bestSim = sim;
-        best = cand;
-      }
-    }
-    return onlineEntryToSong(
-      {
-        ...best,
-        title: item.title,
-        artist: item.artist,
-        genre: item.genre,
-      },
-      {
-        id: item.id,
-        bpm: item.bpm,
-        baseKeyIndex: item.baseKeyIndex,
-        mode: item.mode,
-      },
-    );
-  }
-  return null;
+  const shortArtist = item.artist.split('&')[0]?.trim() ?? item.artist;
+  const query = `${item.title} ${shortArtist}`;
+
+  const [lrcRecords, metadataTracks, playbacks] = await Promise.all([
+    searchLrcLib(query),
+    searchMetadataOnly(query),
+    searchStudioPlaybacks(item.title, shortArtist),
+  ]);
+
+  if (playbacks.length === 0) return null;
+
+  const matchedMeta = metadataTracks.find(
+    (mt) => similarityScore(item.title, mt.trackName) >= 0.5,
+  );
+  const refDuration = matchedMeta?.trackTimeMillis
+    ? matchedMeta.trackTimeMillis / 1000
+    : playbacks[0].seconds;
+
+  // Re-sort playbacks with exact studio duration closeness
+  const sortedPlaybacks = [...playbacks].sort(
+    (a, b) => Math.abs(a.seconds - refDuration) - Math.abs(b.seconds - refDuration),
+  );
+  const primaryPlayback = sortedPlaybacks[0];
+
+  const rankedLrc = rankLrcRecords(lrcRecords, primaryPlayback.seconds);
+  const bestLrc = rankedLrc[0];
+  const fullDuration = Math.max(65, Math.round(primaryPlayback.seconds || refDuration || 210));
+
+  const coverUrl =
+    matchedMeta?.artworkUrl100?.replace('100x100bb', '300x300bb') ??
+    primaryPlayback.thumbnail;
+
+  const entry: OnlineCatalogEntry = {
+    id: item.id,
+    title: item.title,
+    artist: item.artist,
+    genre: item.genre,
+    duration: fullDuration,
+    syncedLyrics: bestLrc?.rec.syncedLyrics ?? null,
+    plainLyrics: bestLrc?.rec.plainLyrics ?? null,
+    hasSyncedLyrics: Boolean(bestLrc?.rec.syncedLyrics),
+    firstLyricSec: bestLrc ? Math.round(bestLrc.firstSec) : undefined,
+    audioMode: 'youtube_playback',
+    coverUrl,
+    youtubeVideoId: primaryPlayback.videoId,
+    playbackCandidates: sortedPlaybacks,
+  };
+
+  return onlineEntryToSong(entry, {
+    id: item.id,
+    bpm: item.bpm,
+    baseKeyIndex: item.baseKeyIndex,
+    mode: item.mode,
+  });
 }
 
 export async function searchSyncedLrcCandidates(

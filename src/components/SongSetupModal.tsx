@@ -43,10 +43,13 @@ export function SongSetupModal({
   onClose,
   onStart,
 }: SongSetupModalProps) {
-  const hasSynthGuide = song.source === 'demo' || song.onlineAudioMode === 'synth';
+  const hasSynthGuide = song.source === 'demo';
+  const isStudioYoutube = Boolean(song.youtubeVideoId);
   const [semitoneShift, setSemitoneShift] = useState(initialShift);
   const [vocalGuide, setVocalGuide] = useState(hasSynthGuide);
-  const [backingVolume, setBackingVolume] = useState(0.75);
+  const [backingVolume, setBackingVolume] = useState(0.8);
+  const [removeVocals, setRemoveVocals] = useState(false);
+  const [selectedVideoId, setSelectedVideoId] = useState<string | undefined>(song.youtubeVideoId);
 
   // Quick microphone test state
   const [micTesting, setMicTesting] = useState(false);
@@ -128,6 +131,8 @@ export function SongSetupModal({
       vocalGuide,
       backingVolume,
       micDeviceId: selectedMicDeviceId,
+      selectedYoutubeVideoId: selectedVideoId,
+      removeVocals,
     });
   };
 
@@ -257,9 +262,47 @@ export function SongSetupModal({
               <div className="panel-header">
                 <span className="panel-title">
                   <Headphones size={17} />
-                  Acompanhamento & Microfone
+                  {isStudioYoutube ? 'Playback de Estúdio & Microfone' : 'Acompanhamento & Microfone'}
                 </span>
               </div>
+
+              {isStudioYoutube && song.playbackCandidates && song.playbackCandidates.length > 0 && (
+                <div className="playback-picker-box">
+                  <span className="playback-picker-label">
+                    Versão de Playback de Estúdio (escolha se quiser trocar):
+                  </span>
+                  <div className="playback-picker-list">
+                    {song.playbackCandidates.map((cand) => (
+                      <button
+                        key={cand.videoId}
+                        type="button"
+                        className={`playback-cand-btn ${selectedVideoId === cand.videoId ? 'active' : ''}`}
+                        onClick={() => setSelectedVideoId(cand.videoId)}
+                      >
+                        <strong className="playback-cand-title">{cand.title}</strong>
+                        <span className="playback-cand-meta">
+                          {cand.author} • {formatDuration(cand.seconds)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {song.source === 'imported' && (
+                <label className="toggle-row">
+                  <div>
+                    <div className="toggle-label">Modo Playback (Remover voz do MP3)</div>
+                    <div className="toggle-hint">Reduz a voz central em gravações estéreo de estúdio</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={removeVocals}
+                    onChange={(e) => setRemoveVocals(e.target.checked)}
+                    className="toggle-switch"
+                  />
+                </label>
+              )}
 
               {hasSynthGuide && (
                 <label className="toggle-row">

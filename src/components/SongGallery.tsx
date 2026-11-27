@@ -460,11 +460,10 @@ export function SongGallery({
               {customSearchResults.map((entry) => {
                 const isFav = favoriteSet.has(entry.id);
                 const audioBadge =
-                  entry.audioMode === 'full'
-                    ? 'Áudio Completo • Sem Anúncios'
-                    : 'Música Completa • Letra LRC';
-                const audioBadgeCls =
-                  entry.audioMode === 'full' ? 'audio-badge-full' : 'audio-badge-synth';
+                  entry.audioMode === 'youtube_playback'
+                    ? 'Playback Estúdio Original ✓'
+                    : 'Áudio Completo • Audius';
+                const audioBadgeCls = 'audio-badge-full';
 
                 return (
                   <article
