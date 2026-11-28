@@ -1,4 +1,4 @@
-import { Mic2, Upload, Mic, CheckCircle2, Trophy, SlidersHorizontal } from 'lucide-react';
+import { Upload, Mic, CheckCircle2, Trophy, SlidersHorizontal } from 'lucide-react';
 
 interface HeaderProps {
   onGoHome: () => void;
@@ -28,7 +28,11 @@ export function Header({
       <div className="app-header-inner">
         <button type="button" className="brand-btn" onClick={onGoHome}>
           <span className="brand-icon" aria-hidden="true">
-            <Mic2 size={22} />
+            <img
+              src={`${import.meta.env.BASE_URL}icons/logo-96.png`}
+              alt=""
+              className="brand-logo-img"
+            />
           </span>
           <span className="brand-text">
             <span className="brand-title">

@@ -30,6 +30,9 @@ html,
 body,
 #root {
   min-height: 100%;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   background: var(--bg-0);
   color: var(--text-1);
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
@@ -58,6 +61,9 @@ button {
 
 .app-shell {
   min-height: 100dvh;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
 }
@@ -67,39 +73,54 @@ button {
   position: sticky;
   top: 0;
   z-index: 30;
+  width: 100%;
+  padding-top: env(safe-area-inset-top);
   backdrop-filter: blur(16px);
-  background: rgba(7, 8, 17, 0.78);
+  -webkit-backdrop-filter: blur(16px);
+  background: rgba(7, 8, 17, 0.86);
   border-bottom: 1px solid var(--border);
 }
 
 .app-header-inner {
+  width: 100%;
   max-width: 1180px;
   margin: 0 auto;
-  padding: 12px 20px;
+  padding: 10px 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .brand-btn {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   background: none;
   border: none;
   text-align: left;
+  flex-shrink: 0;
+  min-width: 0;
 }
 
 .brand-icon {
   width: 42px;
   height: 42px;
-  border-radius: 13px;
+  border-radius: 12px;
+  overflow: hidden;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, var(--pink), var(--purple), var(--cyan));
-  color: #fff;
-  box-shadow: 0 6px 20px rgba(255, 46, 147, 0.32);
+  background: #070811;
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  box-shadow: 0 4px 18px rgba(255, 46, 147, 0.35);
+  flex-shrink: 0;
+}
+
+.brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .brand-text {
@@ -5026,5 +5047,197 @@ button {
   .embedded-studio-thumb {
     width: 68px;
     height: 38px;
+  }
+}
+
+/* ==================== MOBILE OVERFLOW LOCK & TAP-TO-PLAY HIGHLIGHT ==================== */
+.gallery-page,
+.favorites-shelf,
+.online-db-section,
+.online-search-card,
+.top200-container,
+.style-filter-bar,
+.gallery-controls,
+.gallery-right-controls {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.style-pills-scroll,
+.shelf-scroll,
+.filter-tabs {
+  min-width: 0;
+  max-width: 100%;
+  scrollbar-width: none;
+}
+
+.style-pills-scroll::-webkit-scrollbar,
+.shelf-scroll::-webkit-scrollbar,
+.filter-tabs::-webkit-scrollbar,
+.alphabet-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.top200-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  width: 100%;
+  max-width: 100%;
+}
+
+.top200-row {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.song-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  width: 100%;
+  max-width: 100%;
+}
+
+.tap-to-play-card {
+  max-width: 380px;
+  width: calc(100% - 24px);
+}
+
+.embedded-studio-player.needs-tap-highlight {
+  border-color: var(--pink);
+  background: rgba(255, 46, 147, 0.16);
+  box-shadow: 0 0 0 2px rgba(255, 46, 147, 0.45), 0 0 26px rgba(255, 46, 147, 0.45);
+}
+
+.embedded-studio-player.needs-tap-highlight .embedded-studio-thumb {
+  width: 136px;
+  height: 76px;
+  border-color: var(--pink);
+}
+
+@media (max-width: 780px) {
+  .app-header-inner {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .brand-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+
+  .brand-title {
+    font-size: 1.15rem;
+  }
+
+  .brand-subtitle {
+    font-size: 0.66rem;
+  }
+
+  .header-actions {
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .header-actions .btn-sm {
+    padding: 6px 9px;
+    font-size: 0.76rem;
+  }
+
+  .gallery-page {
+    padding: 12px 10px calc(96px + env(safe-area-inset-bottom));
+    gap: 14px;
+  }
+
+  .gallery-right-controls {
+    min-width: 0;
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .search-box {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .online-search-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .online-search-input-wrap {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .online-search-form .btn {
+    width: 100%;
+  }
+
+  .alphabet-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .alpha-btn {
+    flex-shrink: 0;
+  }
+
+  .top200-list,
+  .song-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .top200-row {
+    padding: 10px 10px;
+    gap: 9px;
+  }
+
+  .top200-letter-tag {
+    width: 30px;
+    height: 30px;
+    font-size: 0.84rem;
+    border-radius: 8px;
+  }
+
+  .top200-song-title {
+    font-size: 0.88rem;
+  }
+
+  .top200-song-sub {
+    font-size: 0.73rem;
+  }
+
+  .top200-play-pill {
+    padding: 5px 8px;
+    font-size: 0.72rem;
+  }
+
+  .stage-hud {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .stage-hud-left {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .stage-song-title {
+    font-size: 0.96rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 360px) {
+  .brand-subtitle {
+    display: none;
   }
 }

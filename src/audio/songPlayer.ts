@@ -1,5 +1,5 @@
 import { Song } from '../types/karaoke';
-import { midiToFreq } from '../utils/musicTheory';
+import { getSharedAudioContext, midiToFreq } from '../utils/musicTheory';
 
 export interface SongPlayerOptions {
   song: Song;
@@ -55,12 +55,19 @@ export class SongPlayer {
   }
 
   private ensureContext(): AudioContext {
-    if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new AudioCtx();
+    if (!this.ctx || this.ctx.state === 'closed') {
+      const shared = getSharedAudioContext();
+      if (shared) {
+        this.ctx = shared;
+      } else {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        this.ctx = new AudioCtx();
+      }
+    }
 
+    if (!this.masterGain) {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 0.85;
       this.masterGain.connect(this.ctx.destination);
@@ -143,13 +150,18 @@ export class SongPlayer {
       this.audioEl.load();
       this.audioEl = null;
     }
-    if (this.ctx) {
-      void this.ctx.close();
-      this.ctx = null;
-      this.masterGain = null;
-      this.backingGain = null;
-      this.vocalGuideGain = null;
+    // Keep shared AudioContext open & unlocked for mobile; just disconnect our gain nodes
+    try {
+      this.vocalGuideGain?.disconnect();
+      this.backingGain?.disconnect();
+      this.masterGain?.disconnect();
+    } catch {
+      // ignore
     }
+    this.ctx = null;
+    this.masterGain = null;
+    this.backingGain = null;
+    this.vocalGuideGain = null;
   }
 
   setVocalGuide(enabled: boolean): void {

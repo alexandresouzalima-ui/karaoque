@@ -105,7 +105,44 @@ export function formatSemitoneShift(shift: number): string {
   return shift > 0 ? `+${shift} st` : `${shift} st`;
 }
 
-let sharedPreviewCtx: AudioContext | null = null;
+let sharedAudioCtx: AudioContext | null = null;
+
+/**
+ * Returns a single shared AudioContext so mobile Safari/Chrome keep audio unlocked
+ * across user taps (e.g. clicking "Começar a Cantar" -> 3-2-1 countdown -> SongPlayer).
+ */
+export function getSharedAudioContext(): AudioContext | null {
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new AudioCtx();
+  }
+  return sharedAudioCtx;
+}
+
+/**
+ * Must be called synchronously inside a user click/tap handler on mobile devices
+ * to unlock Web Audio playback before timers/countdowns run.
+ */
+export function unlockAudioContext(): AudioContext | null {
+  const ctx = getSharedAudioContext();
+  if (!ctx) return null;
+  try {
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+    const silentBuffer = ctx.createBuffer(1, 1, 22050);
+    const src = ctx.createBufferSource();
+    src.buffer = silentBuffer;
+    src.connect(ctx.destination);
+    src.start(0);
+  } catch {
+    // ignore unlock errors
+  }
+  return ctx;
+}
 
 /**
  * Plays a clear, warm audible reference chord + root melody preview for the selected key
@@ -116,15 +153,8 @@ export async function previewKeyTone(
   mode: MusicalMode,
   semitoneShift: number,
 ): Promise<void> {
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) return;
-
-  if (!sharedPreviewCtx || sharedPreviewCtx.state === 'closed') {
-    sharedPreviewCtx = new AudioCtx();
-  }
-  const ctx = sharedPreviewCtx;
+  const ctx = getSharedAudioContext();
+  if (!ctx) return;
   if (ctx.state === 'suspended') {
     await ctx.resume();
   }

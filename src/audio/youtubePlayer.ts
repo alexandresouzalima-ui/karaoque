@@ -4,6 +4,7 @@ interface YTPlayerInstance {
   stopVideo: () => void;
   seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
   setVolume: (volume: number) => void;
+  unMute?: () => void;
   getCurrentTime: () => number;
   getDuration: () => number;
   getPlayerState: () => number;
@@ -67,15 +68,25 @@ function loadYouTubeIframeApi(): Promise<YTNamespace> {
       const script = document.createElement('script');
       script.src = 'https://www.youtube.com/iframe_api';
       script.async = true;
-      script.onerror = () => reject(new Error('Falha ao carregar YouTube IFrame API.'));
+      script.onerror = () => {
+        apiLoadPromise = null;
+        reject(new Error('Falha ao carregar YouTube IFrame API.'));
+      };
       document.head.appendChild(script);
     }
 
-    window.setTimeout(() => {
+    let elapsed = 0;
+    const poll = window.setInterval(() => {
+      elapsed += 200;
       if (window.YT && window.YT.Player) {
+        window.clearInterval(poll);
         resolve(window.YT);
+      } else if (elapsed >= 10000) {
+        window.clearInterval(poll);
+        apiLoadPromise = null;
+        reject(new Error('Tempo esgotado ao carregar player do YouTube.'));
       }
-    }, 4000);
+    }, 200);
   });
 
   return apiLoadPromise;
@@ -116,6 +127,8 @@ export class StudioYouTubePlayer {
           rel: 0,
           modestbranding: 1,
           playsinline: 1,
+          fs: 0,
+          iv_load_policy: 3,
           enablejsapi: 1,
           origin: window.location.origin,
         },
@@ -157,6 +170,11 @@ export class StudioYouTubePlayer {
 
   play(fromSec?: number): void {
     if (!this.player || !this.ready) return;
+    try {
+      this.player.unMute?.();
+    } catch {
+      // ignore
+    }
     if (fromSec !== undefined) {
       this.player.seekTo(Math.max(0, fromSec), true);
     }
@@ -190,6 +208,10 @@ export class StudioYouTubePlayer {
     if (!this.player || !this.ready) return null;
     const d = this.player.getDuration();
     return Number.isFinite(d) && d > 1 ? d : null;
+  }
+
+  get isReady(): boolean {
+    return this.ready;
   }
 
   get playing(): boolean {

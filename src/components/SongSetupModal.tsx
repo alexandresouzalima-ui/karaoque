@@ -19,6 +19,7 @@ import {
   formatSemitoneShift,
   midiToNoteName,
   previewKeyTone,
+  unlockAudioContext,
 } from '../utils/musicTheory';
 import { MicrophonePitchDetector } from '../audio/pitchDetector';
 
@@ -140,6 +141,7 @@ export function SongSetupModal({
   };
 
   const handleStart = () => {
+    unlockAudioContext();
     stopMicTest();
     onStart({
       song,

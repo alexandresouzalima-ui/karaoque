@@ -1,11 +1,20 @@
-const CACHE_NAME = 'karaoque-webapp-v2';
+const CACHE_NAME = 'karaoque-webapp-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(['./', './index.html', './favicon.svg', './manifest.webmanifest']))
+      .then((cache) =>
+        cache.addAll([
+          './',
+          './index.html',
+          './favicon.svg',
+          './manifest.webmanifest',
+          './icons/icon-192.png',
+          './icons/logo-96.png',
+        ]),
+      )
       .catch(() => {}),
   );
 });
