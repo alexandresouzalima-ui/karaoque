@@ -1,10 +1,12 @@
-import { Mic2, Upload, Mic, CheckCircle2, Trophy } from 'lucide-react';
+import { Mic2, Upload, Mic, CheckCircle2, Trophy, SlidersHorizontal } from 'lucide-react';
 
 interface HeaderProps {
   onGoHome: () => void;
   onOpenImport: () => void;
   onOpenMicTest: () => void;
   onOpenRanking: () => void;
+  onOpenSettings: () => void;
+  isSettingsActive: boolean;
   rankingCount: number;
   micVerified: boolean;
   showImportButton: boolean;
@@ -15,6 +17,8 @@ export function Header({
   onOpenImport,
   onOpenMicTest,
   onOpenRanking,
+  onOpenSettings,
+  isSettingsActive,
   rankingCount,
   micVerified,
   showImportButton,
@@ -38,6 +42,15 @@ export function Header({
           <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenRanking}>
             <Trophy size={15} />
             <span>Ranking{rankingCount > 0 ? ` (${rankingCount})` : ''}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`btn btn-sm hide-mobile ${isSettingsActive ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={onOpenSettings}
+          >
+            <SlidersHorizontal size={15} />
+            <span>Áudio & Padrões</span>
           </button>
 
           <button

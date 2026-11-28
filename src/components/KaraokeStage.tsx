@@ -80,7 +80,8 @@ export function KaraokeStage({
   const [playbackIdx, setPlaybackIdx] = useState(0);
   const activePlayback = playbackList[playbackIdx] ?? null;
 
-  const [countdown, setCountdown] = useState<number | null>(3);
+  const initialCountdown = config.countdownSeconds ?? 3;
+  const [countdown, setCountdown] = useState<number | null>(initialCountdown);
   const [isBuffering, setIsBuffering] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [vocalGuideOn, setVocalGuideOn] = useState(config.vocalGuide);
@@ -200,7 +201,7 @@ export function KaraokeStage({
     try {
       await detectorRef.current.start(config.micDeviceId);
       setMicReady(true);
-      setCountdown(3);
+      setCountdown(initialCountdown);
     } catch (err) {
       setMicReady(false);
       setCountdown(null);
@@ -421,7 +422,7 @@ export function KaraokeStage({
     setUiAudioTime(0);
     setIsPaused(false);
     setIsBuffering(false);
-    setCountdown(3);
+    setCountdown(initialCountdown);
   };
 
   const handleToggleVocalGuide = () => {

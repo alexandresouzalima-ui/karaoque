@@ -85,6 +85,17 @@ export interface SessionConfig {
   selectedYoutubeVideoId?: string;
   /** Real-time Mid-Side vocal reduction on imported stereo MP3/WAV tracks */
   removeVocals?: boolean;
+  /** Pre-song countdown duration in seconds (0, 3, or 5) */
+  countdownSeconds?: number;
+}
+
+export interface PlaybackDefaults {
+  defaultSemitoneShift: number;
+  defaultBackingVolume: number;
+  defaultVocalGuide: boolean;
+  defaultRemoveVocals: boolean;
+  countdownSeconds: 0 | 3 | 5;
+  micDeviceId?: string;
 }
 
 export type PitchQuality = 'perfect' | 'good' | 'almost' | 'off' | 'silent';

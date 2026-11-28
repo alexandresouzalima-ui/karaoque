@@ -12,7 +12,7 @@ import {
   Headphones,
   Clock,
 } from 'lucide-react';
-import { SessionConfig, Song } from '../types/karaoke';
+import { PlaybackDefaults, SessionConfig, Song } from '../types/karaoke';
 import {
   formatDuration,
   formatKeyName,
@@ -26,6 +26,7 @@ interface SongSetupModalProps {
   song: Song;
   initialShift?: number;
   selectedMicDeviceId?: string;
+  playbackDefaults?: PlaybackDefaults;
   lyricDelaySec?: number;
   onChangeLyricDelay?: (delaySec: number) => void;
   onOpenFullMicTest: () => void;
@@ -35,8 +36,9 @@ interface SongSetupModalProps {
 
 export function SongSetupModal({
   song,
-  initialShift = 0,
+  initialShift,
   selectedMicDeviceId,
+  playbackDefaults,
   lyricDelaySec = 0,
   onChangeLyricDelay,
   onOpenFullMicTest,
@@ -45,10 +47,18 @@ export function SongSetupModal({
 }: SongSetupModalProps) {
   const hasSynthGuide = song.source === 'demo';
   const isStudioYoutube = Boolean(song.youtubeVideoId);
-  const [semitoneShift, setSemitoneShift] = useState(initialShift);
-  const [vocalGuide, setVocalGuide] = useState(hasSynthGuide);
-  const [backingVolume, setBackingVolume] = useState(0.8);
-  const [removeVocals, setRemoveVocals] = useState(false);
+  const [semitoneShift, setSemitoneShift] = useState(
+    initialShift ?? playbackDefaults?.defaultSemitoneShift ?? 0,
+  );
+  const [vocalGuide, setVocalGuide] = useState(
+    hasSynthGuide ? (playbackDefaults?.defaultVocalGuide ?? true) : false,
+  );
+  const [backingVolume, setBackingVolume] = useState(
+    playbackDefaults?.defaultBackingVolume ?? 0.8,
+  );
+  const [removeVocals, setRemoveVocals] = useState(
+    song.source === 'imported' ? (playbackDefaults?.defaultRemoveVocals ?? false) : false,
+  );
   const [selectedVideoId, setSelectedVideoId] = useState<string | undefined>(song.youtubeVideoId);
   const [previewPlaying, setPreviewPlaying] = useState(false);
 
@@ -136,9 +146,10 @@ export function SongSetupModal({
       semitoneShift,
       vocalGuide,
       backingVolume,
-      micDeviceId: selectedMicDeviceId,
+      micDeviceId: selectedMicDeviceId ?? playbackDefaults?.micDeviceId,
       selectedYoutubeVideoId: selectedVideoId,
       removeVocals,
+      countdownSeconds: playbackDefaults?.countdownSeconds ?? 3,
     });
   };
 

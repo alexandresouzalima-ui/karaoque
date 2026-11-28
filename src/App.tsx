@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RankingEntry, SessionConfig, Song, SongResult } from './types/karaoke';
+import { ListMusic, Mic2, Play } from 'lucide-react';
+import {
+  PlaybackDefaults,
+  RankingEntry,
+  SessionConfig,
+  Song,
+  SongResult,
+} from './types/karaoke';
 import { DEMO_SONGS } from './data/demoSongs';
 import { getScoreRank } from './audio/scoringEngine';
 import {
@@ -7,12 +14,14 @@ import {
   loadFavoriteIds,
   loadLyricDelays,
   loadPlayCounts,
+  loadPlaybackDefaults,
   loadRanking,
   loadSavedOnlineSongs,
   saveBestScores,
   saveFavoriteIds,
   saveLyricDelays,
   saveOnlineSongs,
+  savePlaybackDefaults,
   savePlayCounts,
   saveRanking,
 } from './utils/storage';
@@ -22,10 +31,12 @@ import { SongSetupModal } from './components/SongSetupModal';
 import { ImportSongModal } from './components/ImportSongModal';
 import { MicTestModal } from './components/MicTestModal';
 import { RankingModal } from './components/RankingModal';
+import { AudioSettingsView } from './components/AudioSettingsView';
+import { MobileBottomNav, MobileTab } from './components/MobileBottomNav';
 import { KaraokeStage } from './components/KaraokeStage';
 import { ResultsScreen } from './components/ResultsScreen';
 
-type AppView = 'gallery' | 'stage' | 'results';
+type AppView = 'gallery' | 'stage' | 'results' | 'settings' | 'sing_empty';
 
 export function App() {
   const [importedSongs, setImportedSongs] = useState<Song[]>([]);
@@ -35,19 +46,19 @@ export function App() {
   const [playCounts, setPlayCounts] = useState<Record<string, number>>(loadPlayCounts);
   const [ranking, setRanking] = useState<RankingEntry[]>(loadRanking);
   const [lyricDelays, setLyricDelays] = useState<Record<string, number>>(loadLyricDelays);
+  const [playbackDefaults, setPlaybackDefaults] = useState<PlaybackDefaults>(loadPlaybackDefaults);
 
   const [view, setView] = useState<AppView>('gallery');
   const [setupSong, setSetupSong] = useState<Song | null>(null);
-  const [setupInitialShift, setSetupInitialShift] = useState(0);
+  const [setupInitialShift, setSetupInitialShift] = useState<number | undefined>(undefined);
   const [importOpen, setImportOpen] = useState(false);
   const [rankingOpen, setRankingOpen] = useState(false);
 
-  // Microphone test & device selection state
   const [micTestOpen, setMicTestOpen] = useState(false);
-  const [selectedMicDeviceId, setSelectedMicDeviceId] = useState<string | undefined>(undefined);
   const [micVerified, setMicVerified] = useState(false);
 
   const [activeSession, setActiveSession] = useState<SessionConfig | null>(null);
+  const [stageLaunchId, setStageLaunchId] = useState(0);
   const [lastResult, setLastResult] = useState<SongResult | null>(null);
 
   const allSongs = useMemo(() => {
@@ -58,29 +69,13 @@ export function App() {
     return [...map.values()];
   }, [importedSongs, savedOnlineSongs]);
 
-  useEffect(() => {
-    saveBestScores(bestScores);
-  }, [bestScores]);
-
-  useEffect(() => {
-    saveFavoriteIds(favoriteIds);
-  }, [favoriteIds]);
-
-  useEffect(() => {
-    savePlayCounts(playCounts);
-  }, [playCounts]);
-
-  useEffect(() => {
-    saveRanking(ranking);
-  }, [ranking]);
-
-  useEffect(() => {
-    saveOnlineSongs(savedOnlineSongs);
-  }, [savedOnlineSongs]);
-
-  useEffect(() => {
-    saveLyricDelays(lyricDelays);
-  }, [lyricDelays]);
+  useEffect(() => saveBestScores(bestScores), [bestScores]);
+  useEffect(() => saveFavoriteIds(favoriteIds), [favoriteIds]);
+  useEffect(() => savePlayCounts(playCounts), [playCounts]);
+  useEffect(() => saveRanking(ranking), [ranking]);
+  useEffect(() => saveOnlineSongs(savedOnlineSongs), [savedOnlineSongs]);
+  useEffect(() => saveLyricDelays(lyricDelays), [lyricDelays]);
+  useEffect(() => savePlaybackDefaults(playbackDefaults), [playbackDefaults]);
 
   const handleSaveLyricDelay = useCallback((songId: string, delaySec: number) => {
     setLyricDelays((prev) => ({ ...prev, [songId]: delaySec }));
@@ -105,7 +100,7 @@ export function App() {
   );
 
   const handleSelectSong = useCallback((song: Song) => {
-    setSetupInitialShift(0);
+    setSetupInitialShift(undefined);
     setSetupSong(song);
   }, []);
 
@@ -118,6 +113,7 @@ export function App() {
       }));
       setSetupSong(null);
       setActiveSession(config);
+      setStageLaunchId((id) => id + 1);
       setView('stage');
     },
     [ensureOnlineSongSaved],
@@ -160,7 +156,7 @@ export function App() {
   const handleSongImported = useCallback((newSong: Song) => {
     setImportedSongs((prev) => [newSong, ...prev]);
     setImportOpen(false);
-    setSetupInitialShift(0);
+    setSetupInitialShift(undefined);
     setSetupSong(newSong);
   }, []);
 
@@ -177,7 +173,6 @@ export function App() {
   }, []);
 
   const handleGoHome = useCallback(() => {
-    setActiveSession(null);
     setView('gallery');
   }, []);
 
@@ -187,9 +182,14 @@ export function App() {
       ...prev,
       [activeSession.song.id]: (prev[activeSession.song.id] ?? 0) + 1,
     }));
-    setActiveSession({ ...activeSession, micDeviceId: selectedMicDeviceId });
+    setActiveSession({
+      ...activeSession,
+      micDeviceId: playbackDefaults.micDeviceId,
+      countdownSeconds: playbackDefaults.countdownSeconds,
+    });
+    setStageLaunchId((id) => id + 1);
     setView('stage');
-  }, [activeSession, selectedMicDeviceId]);
+  }, [activeSession, playbackDefaults.countdownSeconds, playbackDefaults.micDeviceId]);
 
   const handleChangeKeyFromResults = useCallback(() => {
     if (!lastResult) return;
@@ -202,6 +202,43 @@ export function App() {
     setMicVerified(true);
   }, []);
 
+  const handleSelectMicDevice = useCallback((deviceId: string | undefined) => {
+    setPlaybackDefaults((prev) => ({ ...prev, micDeviceId: deviceId }));
+  }, []);
+
+  // Mobile Bottom Nav 3-tab routing: Lista | 🎤 Cantar (centro) | Áudio & Config (direita)
+  const activeMobileTab: MobileTab =
+    view === 'settings'
+      ? 'settings'
+      : view === 'stage' || view === 'results' || view === 'sing_empty'
+        ? 'sing'
+        : 'list';
+
+  const handleSelectMobileTab = useCallback(
+    (tab: MobileTab) => {
+      setSetupSong(null);
+      if (tab === 'list') {
+        setView('gallery');
+        return;
+      }
+      if (tab === 'settings') {
+        setView('settings');
+        return;
+      }
+      // Central Microphone tab -> go to active stage or ready-to-sing view!
+      if (activeSession) {
+        setStageLaunchId((id) => id + 1);
+        setView('stage');
+      } else if (lastResult) {
+        setSetupSong(lastResult.song);
+        setView('gallery');
+      } else {
+        setView('sing_empty');
+      }
+    },
+    [activeSession, lastResult],
+  );
+
   return (
     <div className="app-shell">
       {view !== 'stage' && (
@@ -210,6 +247,8 @@ export function App() {
           onOpenImport={() => setImportOpen(true)}
           onOpenMicTest={() => setMicTestOpen(true)}
           onOpenRanking={() => setRankingOpen(true)}
+          onOpenSettings={() => setView('settings')}
+          isSettingsActive={view === 'settings'}
           rankingCount={ranking.length}
           micVerified={micVerified}
           showImportButton={view === 'gallery'}
@@ -231,9 +270,42 @@ export function App() {
         />
       )}
 
+      {view === 'sing_empty' && (
+        <main className="sing-empty-page">
+          <div className="sing-empty-card">
+            <div className="sing-empty-orb">
+              <Mic2 size={38} />
+            </div>
+            <h2>Palco Pronto para Cantar!</h2>
+            <p>
+              Selecione qualquer música na aba <strong>Lista</strong> e ela abre direto aqui no
+              menu central do microfone para você cantar com os 5 jurados!
+            </p>
+            <div className="sing-empty-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-lg"
+                onClick={() => setView('gallery')}
+              >
+                <ListMusic size={18} />
+                <span>Escolher Música na Lista</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => handleSelectSong(DEMO_SONGS[0])}
+              >
+                <Play size={16} />
+                <span>Teste Rápido ({DEMO_SONGS[0].title})</span>
+              </button>
+            </div>
+          </div>
+        </main>
+      )}
+
       {view === 'stage' && activeSession && (
         <KaraokeStage
-          key={`${activeSession.song.id}-${activeSession.semitoneShift}-${Date.now()}`}
+          key={`${activeSession.song.id}-${activeSession.semitoneShift}-${stageLaunchId}`}
           config={activeSession}
           initialLyricDelay={lyricDelays[activeSession.song.id] ?? 0}
           onSaveLyricDelay={handleSaveLyricDelay}
@@ -254,11 +326,32 @@ export function App() {
         />
       )}
 
+      {view === 'settings' && (
+        <AudioSettingsView
+          defaults={playbackDefaults}
+          micVerified={micVerified}
+          rankingCount={ranking.length}
+          onUpdateDefaults={setPlaybackDefaults}
+          onOpenMicTest={() => setMicTestOpen(true)}
+          onOpenRanking={() => setRankingOpen(true)}
+          onOpenImport={() => setImportOpen(true)}
+        />
+      )}
+
+      {/* Mobile Bottom Navigation Bar: Lista | 🎤 Cantar (centro) | Áudio & Config (direita) */}
+      <MobileBottomNav
+        activeTab={activeMobileTab}
+        hasActiveSong={Boolean(activeSession)}
+        micVerified={micVerified}
+        onSelectTab={handleSelectMobileTab}
+      />
+
       {setupSong && !micTestOpen && (
         <SongSetupModal
           song={setupSong}
           initialShift={setupInitialShift}
-          selectedMicDeviceId={selectedMicDeviceId}
+          selectedMicDeviceId={playbackDefaults.micDeviceId}
+          playbackDefaults={playbackDefaults}
           lyricDelaySec={lyricDelays[setupSong.id] ?? 0}
           onChangeLyricDelay={(delay) => handleSaveLyricDelay(setupSong.id, delay)}
           onOpenFullMicTest={() => setMicTestOpen(true)}
@@ -276,8 +369,8 @@ export function App() {
 
       {micTestOpen && (
         <MicTestModal
-          selectedDeviceId={selectedMicDeviceId}
-          onSelectDevice={setSelectedMicDeviceId}
+          selectedDeviceId={playbackDefaults.micDeviceId}
+          onSelectDevice={handleSelectMicDevice}
           onVerified={handleMicVerified}
           onClose={() => setMicTestOpen(false)}
         />
