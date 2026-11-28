@@ -1,26 +1,24 @@
 # 🎤 KaraOque?
 
-**KaraOque?** é um karaokê online responsivo (PC e celular) construído com **React + Vite + TypeScript** e **Web Audio API**. Ele capta o áudio do microfone em tempo real, exibe barras de notas no estilo **SingStar / UltraStar** e atribui uma **nota de 0 a 100** conforme a precisão da sua afinação.
+**KaraOque?** é um WebApp (PWA) de karaokê online responsivo para **PC e celular**, construído com **React 18 + Vite 6 + TypeScript + Web Audio API + Vercel Serverless Functions**.
 
-## ✨ Recursos
+🌐 **Acesse online:** https://karaoque-xi.vercel.app
 
-- **Galeria Híbrida**:
-  - **7 músicas demo prontas** (sintetizadas via Web Audio com acompanhamento harmônico, baixo, pulso rítmico e guia vocal opcional).
-  - **Importação de músicas próprias**: envie arquivos `MP3`, `WAV`, `OGG` ou `M4A` junto com letras sincronizadas `.lrc` (ou texto simples). O app analisa o áudio localmente para gerar barras de pitch automaticamente.
-- **Escolha de Tom e Letras antes de cantar**:
-  - Seletor de **transposição de tom (-6 a +6 semitons)** com atalhos (`Grave -3`, `Original 0`, `Agudo +3`) e botão **Ouvir tom**.
-  - Prévia completa da letra e **teste rápido de microfone** antes de iniciar.
-- **Palco Estilo SingStar / UltraStar**:
-  - Detecção de pitch em tempo real usando algoritmo **YIN** (baixa latência e resistente a erros de oitava, compatível com vozes graves e agudas).
-  - Barras de notas rolantes em 60fps, trilha luminosa da sua voz, partículas ao cravar a nota, dica instantânea (`↑ Suba um pouco`, `↓ Desça um pouco`, `Afinado! ✓`) e nota `0–100` ao vivo.
-- **Resultado Final Detalhado**:
-  - Nota animada de `0` a `100`, classificação (`S+` a `D`), distribuição de afinação, maior sequência (combo), gráfico de desempenho por trecho e salvamento automático das melhores notas no navegador.
+## ✨ Principais Recursos
+- **Biblioteca com 1.000 músicas completas** (Gospel anos 80 até hoje, Sertanejo, Pagode & Samba, Rock, Clássicos 90/2000, MPB, Forró & Pop) com filtro por estilo musical, ordem alfabética (A–Z) ou por artista e botão **Carregar mais (+200)**.
+- **Playbacks de Estúdio Reais:** busca automatizada via `/api/playback-search` priorizando versões oficiais de estúdio + letras sincronizadas e verificadas no **LRCLIB** (sem trechos de 30s).
+- **Palco The Voice (5 Jurados):** letra grande centralizada com varredura palavra por palavra e 5 jurados abaixo que viram a cadeira e dançam ao atingir **10, 20, 50, 70 e 90 pontos**.
+- **Nota 0–100 em Tempo Real:** detector de pitch **YIN**, aprovação automática padrão do microfone com teste completo (osciloscópio + gravação de 4s), ranking de cantores e memes por faixa de nota.
+- **WebApp Mobile (PWA):** logo personalizada instalável na tela inicial de iPhone e Android + barra inferior de 3 menus (`Lista` | `Microfone central` | `Áudio & Config`).
+- **Importação Local:** importe seus próprios `MP3/WAV` com modo de remoção de voz em tempo real e busca automática de `.lrc`.
 
-## 🚀 Como executar localmente
+## 🚀 Como executar e manter
+
+Consulte o guia completo em [`KARAOQUE_PROJETO.md`](./KARAOQUE_PROJETO.md) ou abra o arquivo [`karaoque.code-workspace`](./karaoque.code-workspace).
 
 ```bash
 npm install
-npm run dev
+npm run dev      # Desenvolvimento local
+npm run build    # Validação TypeScript + build de produção
+npm start        # Servidor Node de produção (dist + /api/*)
 ```
-
-Para testar no **celular** na mesma rede Wi-Fi, acesse o endereço de rede exibido pelo Vite (lembre-se que navegadores móveis costumam exigir `HTTPS` ou `localhost` para liberar acesso ao microfone).
