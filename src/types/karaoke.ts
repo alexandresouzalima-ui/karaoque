@@ -14,6 +14,15 @@ export interface PlaybackCandidate {
   thumbnail?: string;
 }
 
+export interface LyricCandidate {
+  id: number;
+  albumName: string;
+  firstLinePreview: string;
+  firstLyricSec: number;
+  duration: number | null;
+  syncedLyrics: string;
+}
+
 export interface MelodyNote {
   /** Start time in seconds */
   start: number;
@@ -69,6 +78,8 @@ export interface Song {
   youtubeVideoId?: string;
   /** Alternative studio playback candidates user can switch between */
   playbackCandidates?: PlaybackCandidate[];
+  /** Alternative synced LRC lyric versions from LRCLIB so user can verify/switch before singing */
+  lyricCandidates?: LyricCandidate[];
 }
 
 export interface SessionConfig {

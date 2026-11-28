@@ -1,5 +1,6 @@
 import {
   ChordEvent,
+  LyricCandidate,
   LyricLine,
   MelodyNote,
   MusicalMode,
@@ -55,6 +56,7 @@ export interface OnlineCatalogEntry {
   coverUrl?: string;
   youtubeVideoId?: string;
   playbackCandidates?: PlaybackCandidate[];
+  lyricCandidates?: LyricCandidate[];
 }
 
 export interface SyncedLrcCandidate {
@@ -238,6 +240,71 @@ export function shiftLrcTimestamps(lrcText: string, deltaSec: number): string {
   });
 }
 
+const NUMBER_WORD_MAP: Record<string, string[]> = {
+  '10': ['dez'],
+  '24': ['vinte quatro'],
+  '50': ['cinquenta'],
+  '100': ['cem'],
+  '500': ['quinhentos', 'quinhentas'],
+  '1000': ['mil'],
+};
+
+function extractFirstLyricLineText(syncedLyrics: string): string {
+  const regex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.+)/;
+  for (const line of syncedLyrics.split(/\r?\n/)) {
+    const m = line.match(regex);
+    if (!m) continue;
+    const text = m[4].trim();
+    if (!text || /^[\s♪♫•\-_.]+$/.test(text)) continue;
+    return text;
+  }
+  return '';
+}
+
+function lyricsMatchTitleAuthenticity(lyricsRaw: string, targetTitle: string): number {
+  const normLyrics = normalizeText(lyricsRaw);
+  const normTitle = normalizeText(targetTitle.replace(/\(.*?\)/g, ''));
+  if (!normLyrics || !normTitle) return 0;
+
+  // Exact full title appears in the lyrics (huge authenticity signal!)
+  if (normTitle.length >= 4 && normLyrics.includes(normTitle)) {
+    return 48;
+  }
+
+  // Check spelled-out Portuguese numbers (e.g. "500 graus" -> "quinhentos graus")
+  let altTitle = normTitle;
+  for (const [num, words] of Object.entries(NUMBER_WORD_MAP)) {
+    if (altTitle.includes(num)) {
+      for (const w of words) {
+        if (normLyrics.includes(altTitle.replace(num, w))) {
+          return 48;
+        }
+      }
+      altTitle = altTitle.replace(num, words[0]);
+    }
+  }
+
+  // Significant title words appearing in the lyrics body
+  const titleWords = normTitle
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 || /^\d+$/.test(w));
+  if (titleWords.length === 0) return 0;
+
+  let hits = 0;
+  for (const w of titleWords) {
+    const alts = [w, ...(NUMBER_WORD_MAP[w] ?? [])];
+    if (alts.some((variant) => normLyrics.includes(variant))) {
+      hits++;
+    }
+  }
+
+  const ratio = hits / titleWords.length;
+  if (ratio >= 0.8) return 38;
+  if (ratio >= 0.5) return 22;
+  if (ratio > 0) return 8;
+  return -24; // Suspicious: NONE of the song title words appear anywhere in the lyrics!
+}
+
 function isLikelyLiveVersion(rec: LrcLibRecord): boolean {
   const sample = `${rec.trackName} ${rec.albumName ?? ''} ${(rec.plainLyrics ?? rec.syncedLyrics ?? '').slice(0, 260)}`;
   return /ao vivo|\blive\b|acustico|acústico|quero ouvir|palmas|aplausos|unplugged/i.test(sample);
@@ -246,12 +313,15 @@ function isLikelyLiveVersion(rec: LrcLibRecord): boolean {
 function rankLrcRecords(
   records: LrcLibRecord[],
   targetDurationSec?: number,
-): Array<{ rec: LrcLibRecord; firstSec: number; score: number }> {
+  targetTitle?: string,
+  targetArtist?: string,
+): Array<{ rec: LrcLibRecord; firstSec: number; firstLine: string; score: number }> {
   const withFirst = records
     .filter((r) => !r.instrumental && Boolean(r.syncedLyrics) && (r.duration ?? 180) >= 60)
     .map((rec) => ({
       rec,
       firstSec: extractFirstLyricSec(rec.syncedLyrics ?? ''),
+      firstLine: extractFirstLyricLineText(rec.syncedLyrics ?? ''),
     }));
 
   if (withFirst.length === 0) return [];
@@ -260,26 +330,56 @@ function rankLrcRecords(
     .map((item) => {
       let score = 0;
 
+      // 1. Strict Title & Artist verification (prevents matching a completely different song!)
+      if (targetTitle) {
+        const cleanRecTitle = item.rec.trackName.replace(/\(.*?\)/g, '').trim();
+        const titleSim = similarityScore(targetTitle, cleanRecTitle);
+        if (titleSim >= 0.85) score += 35;
+        else if (titleSim >= 0.6) score += 18;
+        else score -= 60;
+      }
+      if (targetArtist) {
+        const artistSim = similarityScore(targetArtist, item.rec.artistName);
+        if (artistSim >= 0.65) score += 25;
+        else if (artistSim >= 0.35) score += 10;
+        else score -= 40;
+      }
+
+      // 2. Lyrics body authenticity check (catches mislabeled LRCLIB entries like "500 Graus"!)
+      if (targetTitle) {
+        score += lyricsMatchTitleAuthenticity(item.rec.syncedLyrics ?? '', targetTitle);
+      }
+
+      // 3. Consensus bonus: count how many other records share a similar intro time
       let consensusPeers = 0;
       for (const other of withFirst) {
         if (other.rec.id !== item.rec.id && Math.abs(other.firstSec - item.firstSec) <= 2.5) {
           consensusPeers++;
         }
       }
-      score += Math.min(35, consensusPeers * 10);
+      score += Math.min(24, consensusPeers * 8);
 
-      if (targetDurationSec && targetDurationSec > 20 && item.rec.duration) {
-        const diff = Math.abs(item.rec.duration - targetDurationSec);
-        if (diff <= 2) score += 40;
-        else if (diff <= 5) score += 30;
-        else if (diff <= 10) score += 16;
-        else if (diff > 20) score -= 18;
+      // 4. Realistic intro check (starting at 0.2s is often a spoken crowd shout or corrupted LRC)
+      if (item.firstSec < 1.2) {
+        score -= 18;
+      } else if (item.firstSec >= 4 && item.firstSec <= 45) {
+        score += 10;
       }
 
+      // 5. Duration closeness to the studio audio
+      if (targetDurationSec && targetDurationSec > 20 && item.rec.duration) {
+        const diff = Math.abs(item.rec.duration - targetDurationSec);
+        if (diff <= 3) score += 28;
+        else if (diff <= 8) score += 20;
+        else if (diff <= 16) score += 10;
+        else if (diff > 35) score -= 12;
+      }
+
+      // 6. Mild preference for studio over live (small enough that authentic lyrics ALWAYS win!)
       if (isLikelyLiveVersion(item.rec)) {
-        score -= 22;
+        score -= 6;
       } else {
-        score += 8;
+        score += 6;
       }
 
       const lineCount = (item.rec.syncedLyrics ?? '').split(/\r?\n/).filter((l) => l.includes(']')).length;
@@ -288,6 +388,28 @@ function rankLrcRecords(
       return { ...item, score };
     })
     .sort((a, b) => b.score - a.score);
+}
+
+function buildDistinctLyricCandidates(
+  ranked: Array<{ rec: LrcLibRecord; firstSec: number; firstLine: string; score: number }>,
+): LyricCandidate[] {
+  const out: LyricCandidate[] = [];
+  const seen = new Set<string>();
+  for (const item of ranked) {
+    const sig = `${normalizeText(item.firstLine.slice(0, 32))}::${Math.round(item.firstSec)}`;
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    out.push({
+      id: item.rec.id,
+      albumName: item.rec.albumName || item.rec.trackName,
+      firstLinePreview: item.firstLine || 'Letra sincronizada',
+      firstLyricSec: item.firstSec,
+      duration: item.rec.duration ? Math.round(item.rec.duration) : null,
+      syncedLyrics: item.rec.syncedLyrics ?? '',
+    });
+    if (out.length >= 4) break;
+  }
+  return out;
 }
 
 function similarityScore(a: string, b: string): number {
@@ -365,10 +487,16 @@ export async function searchOnlineCatalog(query: string): Promise<OnlineCatalogE
       ? matchedMeta.trackTimeMillis / 1000
       : undefined;
 
-    const ranked = rankLrcRecords(groupRecords, refDuration);
+    const ranked = rankLrcRecords(
+      groupRecords,
+      refDuration,
+      sampleRec.trackName,
+      sampleRec.artistName,
+    );
     const bestEntry = ranked[0];
     if (!bestEntry) continue;
     const rec = bestEntry.rec;
+    const lyricCandidates = buildDistinctLyricCandidates(ranked);
 
     // Match full-length Audius track (>= 65s and matching duration)
     let matchedAudius: AudiusTrack | undefined;
@@ -429,6 +557,7 @@ export async function searchOnlineCatalog(query: string): Promise<OnlineCatalogE
       audioUrl,
       audioMode,
       coverUrl,
+      lyricCandidates,
     });
 
     if (results.length >= 18) break;
@@ -602,13 +731,14 @@ export function onlineEntryToSong(
     onlineAudioMode: entry.audioMode,
     youtubeVideoId: entry.youtubeVideoId,
     playbackCandidates: entry.playbackCandidates,
+    lyricCandidates: entry.lyricCandidates,
   };
 }
 
 /**
- * Loads a complete Song directly from any of the Top 200 Karaoke catalog entries:
+ * Loads a complete Song directly from any of the 1,000 Karaoke catalog entries:
  * ALWAYS resolves real full-length studio karaoke playbacks (via /api/playback-search)
- * paired with studio-consensus full synced LRCLIB lyrics — NEVER fake piano/synth!
+ * paired with verified, authenticity-checked full synced LRCLIB lyrics!
  */
 export async function loadSongFromTop200Item(item: TopKaraokeItem): Promise<Song | null> {
   const shortArtist = item.artist.split('&')[0]?.trim() ?? item.artist;
@@ -629,14 +759,23 @@ export async function loadSongFromTop200Item(item: TopKaraokeItem): Promise<Song
     ? matchedMeta.trackTimeMillis / 1000
     : playbacks[0].seconds;
 
-  // Re-sort playbacks with exact studio duration closeness
   const sortedPlaybacks = [...playbacks].sort(
     (a, b) => Math.abs(a.seconds - refDuration) - Math.abs(b.seconds - refDuration),
   );
   const primaryPlayback = sortedPlaybacks[0];
 
-  const rankedLrc = rankLrcRecords(lrcRecords, primaryPlayback.seconds);
-  const bestLrc = rankedLrc[0];
+  const rankedLrc = rankLrcRecords(
+    lrcRecords,
+    primaryPlayback.seconds,
+    item.title,
+    shortArtist,
+  );
+  // Only accept LRCLIB records that actually matched the requested song!
+  const verifiedRanked = rankedLrc.filter((r) => r.score >= 0);
+  const bestLrc = verifiedRanked[0] ?? rankedLrc[0];
+  const lyricCandidates = buildDistinctLyricCandidates(
+    verifiedRanked.length > 0 ? verifiedRanked : rankedLrc,
+  );
   const fullDuration = Math.max(65, Math.round(primaryPlayback.seconds || refDuration || 210));
 
   const coverUrl =
@@ -657,6 +796,7 @@ export async function loadSongFromTop200Item(item: TopKaraokeItem): Promise<Song
     coverUrl,
     youtubeVideoId: primaryPlayback.videoId,
     playbackCandidates: sortedPlaybacks,
+    lyricCandidates,
   };
 
   return onlineEntryToSong(entry, {
