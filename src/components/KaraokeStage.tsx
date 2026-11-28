@@ -529,17 +529,11 @@ export function KaraokeStage({
         </div>
       </div>
 
-      {/* Main The Voice 5-Judges Stage */}
-      <div className="stage-canvas-area">
-        <TheVoiceStage
-          score={snapshot.score}
-          peakScore={peakScore}
-          micVolume={micVolume}
-          quality={snapshot.lastQuality}
-          isPlaying={!isPaused && countdown === null && !isBuffering}
-        />
+      {/* CENTER HERO STAGE: Giant Centered Karaoke Lyrics */}
+      <div className="stage-lyrics-hero-area">
+        <div className="hero-stage-glow" aria-hidden="true" />
 
-        {/* Compact Studio Playback Dock (official YouTube player for studio instrumental audio) */}
+        {/* Compact Studio Playback Dock (top-right corner) */}
         {usesYouTubePlayback && (
           <div className="studio-playback-dock">
             <div className="studio-dock-video" ref={ytContainerRef} />
@@ -563,6 +557,43 @@ export function KaraokeStage({
             </div>
           </div>
         )}
+
+        {/* Centered Large Karaoke Lyrics */}
+        <div className="stage-lyrics-centered">
+          <div className="lyric-active lyric-active-hero">
+            {activeLine ? (
+              (() => {
+                const words = activeLine.text.split(/\s+/).filter(Boolean);
+                const dur = Math.max(0.25, activeLine.end - activeLine.start);
+                const prog = Math.max(0, Math.min(1, (uiLyricTime - activeLine.start) / dur));
+                const activeWordCount = Math.ceil(prog * words.length);
+                return (
+                  <span className="lyric-sweep-line">
+                    {words.map((w, idx) => (
+                      <span
+                        key={idx}
+                        className={idx < activeWordCount ? 'lyric-word-lit' : 'lyric-word-dim'}
+                      >
+                        {w}{' '}
+                      </span>
+                    ))}
+                  </span>
+                );
+              })()
+            ) : nextLine && secondsUntilNext !== null ? (
+              secondsUntilNext > 0 ? (
+                `♪ Introdução — entra em ${secondsUntilNext}s ♪`
+              ) : (
+                '♪ Prepare-se para entrar... ♪'
+              )
+            ) : (
+              '♪ Cante acompanhando o playback de estúdio ♪'
+            )}
+          </div>
+          <div className="lyric-next lyric-next-hero">
+            {nextLine ? `A seguir: ${nextLine.text}` : ''}
+          </div>
+        </div>
 
         {countdown !== null && micReady && (
           <div className="stage-overlay">
@@ -682,41 +713,16 @@ export function KaraokeStage({
         )}
       </div>
 
-      {/* Synchronized Lyrics Display */}
-      <div className="stage-lyrics-panel">
-        <div className="lyric-active">
-          {activeLine ? (
-            (() => {
-              const words = activeLine.text.split(/\s+/).filter(Boolean);
-              const dur = Math.max(0.25, activeLine.end - activeLine.start);
-              const prog = Math.max(0, Math.min(1, (uiLyricTime - activeLine.start) / dur));
-              const activeWordCount = Math.ceil(prog * words.length);
-              return (
-                <span className="lyric-sweep-line">
-                  {words.map((w, idx) => (
-                    <span
-                      key={idx}
-                      className={idx < activeWordCount ? 'lyric-word-lit' : 'lyric-word-dim'}
-                    >
-                      {w}{' '}
-                    </span>
-                  ))}
-                </span>
-              );
-            })()
-          ) : nextLine && secondsUntilNext !== null ? (
-            secondsUntilNext > 0 ? (
-              `♪ Introdução / Instrumental — entra em ${secondsUntilNext}s ♪`
-            ) : (
-              '♪ Prepare-se para entrar... ♪'
-            )
-          ) : (
-            '♪ Cante acompanhando o playback de estúdio ♪'
-          )}
-        </div>
-        <div className="lyric-next">
-          {nextLine ? `A seguir: ${nextLine.text}` : ''}
-        </div>
+      {/* LOWER STAGE: Compact 5 The Voice Judges Turning & Dancing Below the Lyrics! */}
+      <div className="stage-judges-bottom-dock">
+        <TheVoiceStage
+          score={snapshot.score}
+          peakScore={peakScore}
+          micVolume={micVolume}
+          quality={snapshot.lastQuality}
+          isPlaying={!isPaused && countdown === null && !isBuffering}
+          compact
+        />
       </div>
 
       {/* Bottom Transport, Live Sync Bar & Mic Meter */}

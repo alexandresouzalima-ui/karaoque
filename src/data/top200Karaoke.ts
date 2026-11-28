@@ -1,4 +1,10 @@
 import { MusicalMode } from '../types/karaoke';
+import { CatalogSeedRow, GOSPEL_SONGS } from './catalog/gospel';
+import { SERTANEJO_SONGS } from './catalog/sertanejo';
+import { PAGODE_SAMBA_SONGS } from './catalog/pagodeSamba';
+import { ROCK_SONGS } from './catalog/rock';
+import { CLASSICOS_90_2000_SONGS } from './catalog/classicos90e2000';
+import { MPB_FORRO_POP_SONGS } from './catalog/mpbForroPop';
 
 export interface TopKaraokeItem {
   id: string;
@@ -10,217 +16,18 @@ export interface TopKaraokeItem {
   mode: MusicalMode;
 }
 
-type RawEntry = [title: string, artist: string, genre: string, bpm?: number, keyIdx?: number, mode?: MusicalMode];
+export const MUSIC_STYLE_FILTERS = [
+  'Todos',
+  'Gospel',
+  'Sertanejo',
+  'Pagode & Samba',
+  'Rock',
+  'Anos 90 & 2000',
+  'MPB & Românticas',
+  'Forró & Pop',
+] as const;
 
-const RAW_TOP_200: RawEntry[] = [
-  // Sertanejo, Modão & Sofrência (BR)
-  ['Evidências', 'Chitãozinho & Xororó', 'Sertanejo', 72, 4, 'Maior'],
-  ['Fio de Cabelo', 'Chitãozinho & Xororó', 'Sertanejo', 96, 7, 'Maior'],
-  ['Sinônimos', 'Chitãozinho & Xororó', 'Sertanejo', 78, 9, 'Menor'],
-  ['Galopeira', 'Chitãozinho & Xororó', 'Sertanejo', 118, 2, 'Maior'],
-  ['É o Amor', 'Zezé Di Camargo & Luciano', 'Sertanejo', 82, 0, 'Maior'],
-  ['Você Vai Ver', 'Zezé Di Camargo & Luciano', 'Sertanejo', 76, 5, 'Maior'],
-  ['No Dia em Que Eu Saí de Casa', 'Zezé Di Camargo & Luciano', 'Sertanejo', 86, 7, 'Maior'],
-  ['Dormi na Praça', 'Bruno & Marrone', 'Sertanejo', 84, 7, 'Maior'],
-  ['Boate Azul', 'Bruno & Marrone', 'Sertanejo', 92, 9, 'Menor'],
-  ['Choram as Rosas', 'Bruno & Marrone', 'Sertanejo', 80, 0, 'Maior'],
-  ['Vida Vazia', 'Bruno & Marrone', 'Sertanejo', 78, 2, 'Maior'],
-  ['Pense em Mim', 'Leandro & Leonardo', 'Sertanejo', 74, 4, 'Maior'],
-  ['Entre Tapas e Beijos', 'Leandro & Leonardo', 'Sertanejo', 102, 7, 'Maior'],
-  ['Não Aprendi a Dizer Adeus', 'Leandro & Leonardo', 'Sertanejo', 74, 0, 'Maior'],
-  ['Infiel', 'Marília Mendonça', 'Sertanejo', 112, 9, 'Menor'],
-  ['De Quem É a Culpa?', 'Marília Mendonça', 'Sertanejo', 76, 2, 'Maior'],
-  ['Supera', 'Marília Mendonça', 'Sertanejo', 124, 4, 'Menor'],
-  ['Todo Mundo Vai Sofrer', 'Marília Mendonça', 'Sertanejo', 126, 7, 'Maior'],
-  ['Eu Sei de Cor', 'Marília Mendonça', 'Sertanejo', 110, 0, 'Maior'],
-  ['Leão', 'Marília Mendonça', 'Sertanejo', 118, 9, 'Menor'],
-  ['Sosseguei', 'Jorge & Mateus', 'Sertanejo', 116, 7, 'Maior'],
-  ['Pode Chorar', 'Jorge & Mateus', 'Sertanejo', 122, 2, 'Maior'],
-  ['Amo Noite e Dia', 'Jorge & Mateus', 'Sertanejo', 124, 4, 'Maior'],
-  ['Os Anjos Cantam', 'Jorge & Mateus', 'Sertanejo', 80, 0, 'Maior'],
-  ['Flor e o Beija-Flor', 'Henrique & Juliano', 'Sertanejo', 88, 7, 'Maior'],
-  ['Cuida Bem Dela', 'Henrique & Juliano', 'Sertanejo', 110, 2, 'Maior'],
-  ['Arranhão', 'Henrique & Juliano', 'Sertanejo', 118, 9, 'Menor'],
-  ['Liberdade Provisória', 'Henrique & Juliano', 'Sertanejo', 120, 4, 'Menor'],
-  ['Ai Se Eu Te Pego', 'Michel Teló', 'Sertanejo', 96, 11, 'Maior'],
-  ['Meteoro', 'Luan Santana', 'Sertanejo', 126, 7, 'Maior'],
-  ['Te Esperando', 'Luan Santana', 'Sertanejo', 74, 0, 'Maior'],
-  ['Escreve Aí', 'Luan Santana', 'Sertanejo', 82, 2, 'Maior'],
-  ['Acordando o Prédio', 'Luan Santana', 'Sertanejo', 120, 9, 'Menor'],
-  ['Gusttavo Lima - Balada', 'Gusttavo Lima', 'Sertanejo', 128, 9, 'Menor'],
-  ['Apelido Carinhoso', 'Gusttavo Lima', 'Sertanejo', 118, 7, 'Maior'],
-  ['Cem Mil', 'Gusttavo Lima', 'Sertanejo', 112, 4, 'Menor'],
-  ['Medo Bobo', 'Maiara & Maraisa', 'Sertanejo', 126, 2, 'Maior'],
-  ['10%', 'Maiara & Maraisa', 'Sertanejo', 124, 7, 'Maior'],
-  ['Loka', 'Simone & Simaria', 'Sertanejo', 100, 9, 'Menor'],
-  ['Regime Fechado', 'Simone & Simaria', 'Sertanejo', 120, 4, 'Menor'],
-  ['Chico Mineiro', 'Tonico & Tinoco', 'Sertanejo Raiz', 98, 7, 'Maior'],
-  ['Saudade da Minha Terra', 'Milionário & José Rico', 'Sertanejo Raiz', 102, 2, 'Maior'],
-  ['Estrada da Vida', 'Milionário & José Rico', 'Sertanejo Raiz', 96, 9, 'Menor'],
-  ['Telefone Mudo', 'Trio Parada Dura', 'Sertanejo Raiz', 94, 4, 'Maior'],
-  ['As Andorinhas', 'Trio Parada Dura', 'Sertanejo Raiz', 92, 0, 'Maior'],
-  ['Ainda Ontem Chorei de Saudade', 'João Mineiro & Marciano', 'Sertanejo Raiz', 84, 7, 'Maior'],
-  ['Tocando em Frente', 'Almir Sater', 'Sertanejo / MPB', 92, 7, 'Maior'],
-  ['Chalana', 'Almir Sater', 'Sertanejo / MPB', 84, 2, 'Maior'],
-  ['Romaria', 'Renato Teixeira', 'Sertanejo / MPB', 86, 2, 'Maior'],
-  ['Borbulhas de Amor', 'Fagner', 'MPB / Romântica', 96, 5, 'Maior'],
-
-  // Rock & Pop Brasileiro
-  ['Tempo Perdido', 'Legião Urbana', 'Rock BR', 118, 0, 'Maior'],
-  ['Pais e Filhos', 'Legião Urbana', 'Rock BR', 112, 7, 'Maior'],
-  ['Eduardo e Mônica', 'Legião Urbana', 'Rock BR', 124, 4, 'Maior'],
-  ['Será', 'Legião Urbana', 'Rock BR', 136, 0, 'Maior'],
-  ['Faroeste Caboclo', 'Legião Urbana', 'Rock BR', 128, 7, 'Maior'],
-  ['Quase Sem Querer', 'Legião Urbana', 'Rock BR', 114, 7, 'Maior'],
-  ['Ainda É Cedo', 'Legião Urbana', 'Rock BR', 132, 2, 'Menor'],
-  ['Anna Júlia', 'Los Hermanos', 'Rock BR', 134, 0, 'Maior'],
-  ['Último Romance', 'Los Hermanos', 'Rock BR', 92, 7, 'Maior'],
-  ['Exagerado', 'Cazuza', 'Rock BR', 126, 0, 'Maior'],
-  ['Codinome Beija-Flor', 'Cazuza', 'Rock BR', 76, 5, 'Maior'],
-  ['O Tempo Não Para', 'Cazuza', 'Rock BR', 120, 4, 'Menor'],
-  ['Pro Dia Nascer Feliz', 'Barão Vermelho', 'Rock BR', 124, 4, 'Maior'],
-  ['Bete Balanço', 'Barão Vermelho', 'Rock BR', 126, 9, 'Menor'],
-  ['Lanterna dos Afogados', 'Os Paralamas do Sucesso', 'Rock BR', 84, 9, 'Maior'],
-  ['Meu Erro', 'Os Paralamas do Sucesso', 'Rock BR', 138, 9, 'Maior'],
-  ['Aonde Quer Que Eu Vá', 'Os Paralamas do Sucesso', 'Rock BR', 112, 7, 'Maior'],
-  ['Óculos', 'Os Paralamas do Sucesso', 'Rock BR', 132, 0, 'Maior'],
-  ['Epitáfio', 'Titãs', 'Rock BR', 96, 4, 'Maior'],
-  ['Flores', 'Titãs', 'Rock BR', 138, 2, 'Maior'],
-  ['Sonífera Ilha', 'Titãs', 'Rock BR', 136, 9, 'Maior'],
-  ['Primeiros Erros', 'Capital Inicial', 'Rock BR', 116, 2, 'Maior'],
-  ['À Sua Maneira', 'Capital Inicial', 'Rock BR', 128, 11, 'Menor'],
-  ['Natasha', 'Capital Inicial', 'Rock BR', 132, 9, 'Menor'],
-  ['Mulher de Fases', 'Raimundos', 'Rock BR', 142, 4, 'Maior'],
-  ['A Mais Pedida', 'Raimundos', 'Rock BR', 130, 9, 'Maior'],
-  ['Só os Loucos Sabem', 'Charlie Brown Jr.', 'Rock BR', 96, 4, 'Menor'],
-  ['Céu Azul', 'Charlie Brown Jr.', 'Rock BR', 98, 2, 'Maior'],
-  ['Zóio de Lula', 'Charlie Brown Jr.', 'Rock BR', 102, 7, 'Maior'],
-  ['Dias de Luta, Dias de Glória', 'Charlie Brown Jr.', 'Rock BR', 94, 0, 'Maior'],
-  ['O Segundo Sol', 'Cássia Eller', 'Rock / MPB', 96, 9, 'Maior'],
-  ['Malandragem', 'Cássia Eller', 'Rock / MPB', 108, 2, 'Menor'],
-  ['Por Enquanto', 'Cássia Eller', 'Rock / MPB', 76, 0, 'Maior'],
-  ['All Star', 'Nando Reis', 'MPB / Pop Rock', 110, 7, 'Maior'],
-  ['Por Onde Andei', 'Nando Reis', 'MPB / Pop Rock', 116, 0, 'Maior'],
-  ['Relicário', 'Nando Reis', 'MPB / Pop Rock', 98, 2, 'Maior'],
-  ['Garota Nacional', 'Skank', 'Pop Rock BR', 122, 4, 'Maior'],
-  ['Vou Deixar', 'Skank', 'Pop Rock BR', 124, 9, 'Maior'],
-  ['Vamos Fugir', 'Skank', 'Pop Rock BR', 96, 7, 'Maior'],
-  ['Sutilmente', 'Skank', 'Pop Rock BR', 88, 2, 'Maior'],
-  ['Do Seu Lado', 'Jota Quest', 'Pop Rock BR', 126, 2, 'Maior'],
-  ['Fácil', 'Jota Quest', 'Pop Rock BR', 110, 7, 'Maior'],
-  ['Dias Melhores', 'Jota Quest', 'Pop Rock BR', 92, 0, 'Maior'],
-  ['Amor Maior', 'Jota Quest', 'Pop Rock BR', 108, 4, 'Maior'],
-  ['Infinita Highway', 'Engenheiros do Hawaii', 'Rock BR', 122, 9, 'Menor'],
-  ['Era um Garoto Que Como Eu', 'Engenheiros do Hawaii', 'Rock BR', 128, 7, 'Maior'],
-  ['Somos Quem Podemos Ser', 'Engenheiros do Hawaii', 'Rock BR', 118, 2, 'Maior'],
-  ['Pelados em Santos', 'Mamonas Assassinas', 'Rock / Humor', 132, 9, 'Maior'],
-  ['Vira-Vira', 'Mamonas Assassinas', 'Rock / Humor', 136, 7, 'Maior'],
-  ['Robocop Gay', 'Mamonas Assassinas', 'Rock / Humor', 128, 0, 'Maior'],
-  ['Admirável Chip Novo', 'Pitty', 'Rock BR', 132, 4, 'Menor'],
-  ['Equalize', 'Pitty', 'Rock BR', 116, 9, 'Maior'],
-  ['Me Adora', 'Pitty', 'Rock BR', 120, 7, 'Maior'],
-  ['Maluco Beleza', 'Raul Seixas', 'Rock BR', 86, 2, 'Maior'],
-  ['Metamorfose Ambulante', 'Raul Seixas', 'Rock BR', 108, 9, 'Maior'],
-  ['Tente Outra Vez', 'Raul Seixas', 'Rock BR', 104, 4, 'Maior'],
-  ['Cowboy Fora da Lei', 'Raul Seixas', 'Rock BR', 122, 7, 'Maior'],
-  ['Como Eu Quero', 'Kid Abelha', 'Pop Rock BR', 118, 0, 'Maior'],
-  ['Lágrimas e Chuva', 'Kid Abelha', 'Pop Rock BR', 116, 9, 'Menor'],
-  ['Pintura Íntima', 'Kid Abelha', 'Pop Rock BR', 124, 7, 'Maior'],
-  ['Whisky a Go-Go', 'Roupa Nova', 'Pop BR', 124, 2, 'Maior'],
-  ['Dona', 'Roupa Nova', 'Pop BR', 78, 7, 'Maior'],
-  ['A Viagem', 'Roupa Nova', 'Pop BR', 84, 0, 'Maior'],
-  ['Linda Demais', 'Roupa Nova', 'Pop BR', 74, 5, 'Maior'],
-  ['Mania de Você', 'Rita Lee', 'Pop Rock BR', 108, 9, 'Menor'],
-
-  // MPB, Bossa, Samba, Pagode & Axé
-
-  // Internacionais — Maiores Clássicos de Karaokê do Mundo
-  ['Bohemian Rhapsody', 'Queen', 'Rock Clássico', 72, 10, 'Maior'],
-  ['Don’t Stop Me Now', 'Queen', 'Rock Clássico', 156, 5, 'Maior'],
-  ['We Are the Champions', 'Queen', 'Rock Clássico', 64, 5, 'Maior'],
-  ['Love of My Life', 'Queen', 'Rock Clássico', 78, 0, 'Maior'],
-  ['I Want to Break Free', 'Queen', 'Rock Clássico', 109, 4, 'Maior'],
-  ['Shallow', 'Lady Gaga & Bradley Cooper', 'Pop / Trilha', 96, 7, 'Maior'],
-  ['Bad Romance', 'Lady Gaga', 'Pop', 119, 9, 'Menor'],
-  ['Poker Face', 'Lady Gaga', 'Pop', 119, 8, 'Menor'],
-  ['Someone Like You', 'Adele', 'Pop / Soul', 68, 9, 'Maior'],
-  ['Rolling in the Deep', 'Adele', 'Pop / Soul', 105, 0, 'Menor'],
-  ['Hello', 'Adele', 'Pop / Soul', 79, 5, 'Menor'],
-  ['Easy on Me', 'Adele', 'Pop / Soul', 71, 5, 'Maior'],
-  ['I Will Always Love You', 'Whitney Houston', 'Pop / Divas', 67, 9, 'Maior'],
-  ['I Wanna Dance with Somebody', 'Whitney Houston', 'Pop / 80s', 119, 6, 'Maior'],
-  ['My Heart Will Go On', 'Celine Dion', 'Pop / Trilha', 99, 4, 'Maior'],
-  ['Livin’ on a Prayer', 'Bon Jovi', 'Rock Clássico', 123, 4, 'Menor'],
-  ['It’s My Life', 'Bon Jovi', 'Rock', 120, 0, 'Menor'],
-  ['Always', 'Bon Jovi', 'Rock / Balada', 74, 4, 'Maior'],
-  ['Sweet Child O’ Mine', 'Guns N’ Roses', 'Rock Clássico', 125, 2, 'Maior'],
-  ['November Rain', 'Guns N’ Roses', 'Rock Clássico', 80, 0, 'Maior'],
-  ['Hotel California', 'Eagles', 'Rock Clássico', 74, 11, 'Menor'],
-  ['Wonderwall', 'Oasis', 'Britpop / Rock', 87, 6, 'Menor'],
-  ['Don’t Look Back in Anger', 'Oasis', 'Britpop / Rock', 82, 0, 'Maior'],
-  ['Yellow', 'Coldplay', 'Pop Rock', 87, 11, 'Maior'],
-  ['Viva La Vida', 'Coldplay', 'Pop Rock', 138, 8, 'Maior'],
-  ['Fix You', 'Coldplay', 'Pop Rock', 69, 3, 'Maior'],
-  ['The Scientist', 'Coldplay', 'Pop Rock', 73, 5, 'Maior'],
-  ['Perfect', 'Ed Sheeran', 'Pop', 95, 8, 'Maior'],
-  ['Thinking Out Loud', 'Ed Sheeran', 'Pop', 79, 2, 'Maior'],
-  ['Shape of You', 'Ed Sheeran', 'Pop', 96, 1, 'Menor'],
-  ['Just the Way You Are', 'Bruno Mars', 'Pop', 109, 5, 'Maior'],
-  ['When I Was Your Man', 'Bruno Mars', 'Pop / Balada', 73, 0, 'Maior'],
-  ['Uptown Funk', 'Mark Ronson & Bruno Mars', 'Funk / Pop', 115, 2, 'Menor'],
-  ['Locked Out of Heaven', 'Bruno Mars', 'Pop', 144, 2, 'Menor'],
-  ['Dancing Queen', 'ABBA', 'Disco / Pop', 101, 9, 'Maior'],
-  ['Mamma Mia', 'ABBA', 'Disco / Pop', 138, 2, 'Maior'],
-  ['Take on Me', 'a-ha', 'Pop / 80s', 169, 9, 'Maior'],
-  ['Total Eclipse of the Heart', 'Bonnie Tyler', 'Pop / 80s', 130, 8, 'Maior'],
-  ['Girls Just Want to Have Fun', 'Cyndi Lauper', 'Pop / 80s', 120, 6, 'Maior'],
-  ['Time After Time', 'Cyndi Lauper', 'Pop / 80s', 130, 0, 'Maior'],
-  ['Billie Jean', 'Michael Jackson', 'Pop / 80s', 117, 6, 'Menor'],
-  ['Thriller', 'Michael Jackson', 'Pop / 80s', 118, 1, 'Menor'],
-  ['Beat It', 'Michael Jackson', 'Pop / Rock', 139, 3, 'Menor'],
-  ['Like a Prayer', 'Madonna', 'Pop / 80s', 111, 5, 'Maior'],
-  ['Material Girl', 'Madonna', 'Pop / 80s', 136, 0, 'Maior'],
-  ['Let It Be', 'The Beatles', 'Rock Clássico', 72, 0, 'Maior'],
-  ['Hey Jude', 'The Beatles', 'Rock Clássico', 74, 5, 'Maior'],
-  ['Yesterday', 'The Beatles', 'Rock Clássico', 96, 5, 'Maior'],
-  ['Imagine', 'John Lennon', 'Clássico', 76, 0, 'Maior'],
-  ['Rocket Man', 'Elton John', 'Pop / Rock', 136, 10, 'Maior'],
-  ['Your Song', 'Elton John', 'Pop / Clássico', 65, 3, 'Maior'],
-  ['I’m Still Standing', 'Elton John', 'Pop / 80s', 177, 10, 'Maior'],
-  ['Careless Whisper', 'George Michael', 'Pop / 80s', 76, 2, 'Menor'],
-  ['Every Breath You Take', 'The Police', 'Rock / 80s', 117, 8, 'Maior'],
-  ['Zombie', 'The Cranberries', 'Rock / 90s', 84, 4, 'Menor'],
-  ['Smells Like Teen Spirit', 'Nirvana', 'Rock / 90s', 117, 5, 'Menor'],
-  ['Creep', 'Radiohead', 'Rock / 90s', 92, 7, 'Maior'],
-  ['Mr. Brightside', 'The Killers', 'Indie Rock', 148, 1, 'Maior'],
-  ['Numb', 'Linkin Park', 'Rock', 110, 6, 'Menor'],
-  ['In the End', 'Linkin Park', 'Rock', 105, 3, 'Menor'],
-  ['I Want It That Way', 'Backstreet Boys', 'Pop / 90s', 99, 6, 'Menor'],
-  ['...Baby One More Time', 'Britney Spears', 'Pop / 90s', 93, 0, 'Menor'],
-  ['Toxic', 'Britney Spears', 'Pop', 143, 0, 'Menor'],
-  ['Wannabe', 'Spice Girls', 'Pop / 90s', 110, 11, 'Maior'],
-  ['I Will Survive', 'Gloria Gaynor', 'Disco / Clássico', 117, 9, 'Menor'],
-  ['Stand by Me', 'Ben E. King', 'Soul / Clássico', 118, 9, 'Maior'],
-  ['Hallelujah', 'Jeff Buckley', 'Clássico', 56, 0, 'Maior'],
-  ['All of Me', 'John Legend', 'Pop / Soul', 63, 8, 'Maior'],
-  ['Halo', 'Beyoncé', 'Pop / R&B', 80, 9, 'Maior'],
-  ['Single Ladies', 'Beyoncé', 'Pop / R&B', 97, 4, 'Maior'],
-  ['Umbrella', 'Rihanna', 'Pop / R&B', 87, 10, 'Menor'],
-  ['Diamonds', 'Rihanna', 'Pop', 92, 11, 'Menor'],
-  ['Firework', 'Katy Perry', 'Pop', 124, 8, 'Maior'],
-  ['Roar', 'Katy Perry', 'Pop', 90, 10, 'Maior'],
-  ['Shake It Off', 'Taylor Swift', 'Pop', 160, 7, 'Maior'],
-  ['Love Story', 'Taylor Swift', 'Pop / Country', 119, 2, 'Maior'],
-  ['Blank Space', 'Taylor Swift', 'Pop', 96, 5, 'Maior'],
-  ['Blinding Lights', 'The Weeknd', 'Pop / Synth', 171, 5, 'Menor'],
-  ['Flowers', 'Miley Cyrus', 'Pop', 118, 9, 'Menor'],
-  ['Wrecking Ball', 'Miley Cyrus', 'Pop', 120, 2, 'Menor'],
-  ['Despacito', 'Luis Fonsi & Daddy Yankee', 'Pop Latino', 89, 11, 'Menor'],
-  ['Hips Don’t Lie', 'Shakira', 'Pop Latino', 100, 10, 'Menor'],
-  ['Whenever, Wherever', 'Shakira', 'Pop Latino', 108, 1, 'Menor'],
-  ['My Way', 'Frank Sinatra', 'Clássico / Jazz', 75, 2, 'Maior'],
-  ['Fly Me to the Moon', 'Frank Sinatra', 'Jazz / Clássico', 120, 9, 'Menor'],
-];
+export type MusicStyleFilter = (typeof MUSIC_STYLE_FILTERS)[number];
 
 function slugify(text: string): string {
   return text
@@ -231,14 +38,39 @@ function slugify(text: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-export const TOP_200_KARAOKE: TopKaraokeItem[] = RAW_TOP_200.map(
-  ([title, artist, genre, bpm = 104, baseKeyIndex = 0, mode = 'Maior'], idx) => ({
-    id: `top200-${idx + 1}-${slugify(title)}`,
-    title,
-    artist,
-    genre,
-    bpm,
-    baseKeyIndex,
-    mode,
-  }),
-);
+const ALL_RAW_SEEDS: CatalogSeedRow[] = [
+  ...GOSPEL_SONGS,
+  ...SERTANEJO_SONGS,
+  ...PAGODE_SAMBA_SONGS,
+  ...ROCK_SONGS,
+  ...CLASSICOS_90_2000_SONGS,
+  ...MPB_FORRO_POP_SONGS,
+];
+
+function buildUniqueCatalog(rows: CatalogSeedRow[]): TopKaraokeItem[] {
+  const seen = new Set<string>();
+  const items: TopKaraokeItem[] = [];
+
+  for (const [title, artist, genre, bpm = 104, baseKeyIndex = 0, mode = 'Maior'] of rows) {
+    const key = `${slugify(title)}::${slugify(artist)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    items.push({
+      id: `cat-${items.length + 1}-${slugify(title)}`,
+      title,
+      artist,
+      genre,
+      bpm,
+      baseKeyIndex,
+      mode,
+    });
+    if (items.length >= 1000) break;
+  }
+  return items;
+}
+
+export const KARAOKE_CATALOG_1000: TopKaraokeItem[] = buildUniqueCatalog(ALL_RAW_SEEDS);
+
+// Backward-compatible export alias
+export const TOP_200_KARAOKE: TopKaraokeItem[] = KARAOKE_CATALOG_1000;

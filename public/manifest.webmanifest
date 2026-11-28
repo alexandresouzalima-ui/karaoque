@@ -1,0 +1,19 @@
+{
+  "name": "KaraOque? — Karaokê Online",
+  "short_name": "KaraOque?",
+  "description": "Karaokê online para PC e celular com 1.000 músicas, avaliação 0–100 e 5 jurados estilo The Voice.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#070811",
+  "theme_color": "#070811",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

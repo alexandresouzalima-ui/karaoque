@@ -9,6 +9,7 @@ interface TheVoiceStageProps {
   quality: PitchQuality;
   isPlaying: boolean;
   resetKey?: number;
+  compact?: boolean;
 }
 
 interface JudgeConfig {
@@ -253,6 +254,7 @@ export function TheVoiceStage({
   quality,
   isPlaying: _isPlaying,
   resetKey = 0,
+  compact = false,
 }: TheVoiceStageProps) {
   const [bannerText, setBannerText] = useState<string | null>(null);
   const [recentlyTurnedId, setRecentlyTurnedId] = useState<number | null>(null);
@@ -308,7 +310,11 @@ export function TheVoiceStage({
   const energyScale = 1 + Math.min(0.18, micVolume * 0.2);
 
   return (
-    <div className={`voice-stage ${turnedCount === 5 ? 'voice-stage-all-turned' : ''}`}>
+    <div
+      className={`voice-stage ${compact ? 'voice-stage-compact' : ''} ${
+        turnedCount === 5 ? 'voice-stage-all-turned' : ''
+      }`}
+    >
       {/* Dynamic Concert Spotlights */}
       <div className="voice-spotlights" aria-hidden="true">
         {VOICE_JUDGES.map((judge) => {

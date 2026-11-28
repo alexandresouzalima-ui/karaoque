@@ -50,6 +50,7 @@ export function SongSetupModal({
   const [backingVolume, setBackingVolume] = useState(0.8);
   const [removeVocals, setRemoveVocals] = useState(false);
   const [selectedVideoId, setSelectedVideoId] = useState<string | undefined>(song.youtubeVideoId);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
 
   // Quick microphone test state
   const [micTesting, setMicTesting] = useState(false);
@@ -118,9 +119,14 @@ export function SongSetupModal({
     }
   };
 
-  const handlePreviewTone = () => {
-    const firstMidi = song.notes[0]?.midi ?? 60 + song.baseKeyIndex;
-    previewKeyTone(firstMidi, song.mode, semitoneShift);
+  const handlePreviewTone = async () => {
+    const baseMidi = 60 + song.baseKeyIndex;
+    setPreviewPlaying(true);
+    try {
+      await previewKeyTone(baseMidi, song.mode, semitoneShift);
+    } finally {
+      window.setTimeout(() => setPreviewPlaying(false), 1100);
+    }
   };
 
   const handleStart = () => {
@@ -174,11 +180,11 @@ export function SongSetupModal({
                 </span>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-xs"
-                  onClick={handlePreviewTone}
+                  className={`btn btn-xs ${previewPlaying ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => void handlePreviewTone()}
                 >
                   <Volume2 size={14} />
-                  <span>Ouvir tom</span>
+                  <span>{previewPlaying ? 'Tocando tom...' : 'Ouvir tom'}</span>
                 </button>
               </div>
 

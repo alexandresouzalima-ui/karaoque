@@ -1,0 +1,22 @@
+const CACHE_NAME = 'karaoque-webapp-v1';
+
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/', '/index.html', '/favicon.svg', '/manifest.webmanifest'])).catch(() => {}),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  // Never intercept API or external audio calls
+  if (url.pathname.startsWith('/api/') || url.origin !== self.location.origin) return;
+  event.respondWith(
+    fetch(event.request).catch(() => caches.match(event.request)),
+  );
+});

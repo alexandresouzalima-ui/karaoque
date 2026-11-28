@@ -17,9 +17,16 @@ import {
   ArrowDownAZ,
   Users,
   Play,
+  PlusCircle,
+  Filter,
 } from 'lucide-react';
 import { Song } from '../types/karaoke';
-import { TOP_200_KARAOKE, TopKaraokeItem } from '../data/top200Karaoke';
+import {
+  KARAOKE_CATALOG_1000,
+  MUSIC_STYLE_FILTERS,
+  MusicStyleFilter,
+  TopKaraokeItem,
+} from '../data/top200Karaoke';
 import { formatDuration, formatKeyShort } from '../utils/musicTheory';
 import {
   loadSongFromTop200Item,
@@ -71,9 +78,11 @@ export function SongGallery({
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<FilterTab>('all');
 
-  // Online Top 200 & Full-Song Search state
+  // Online 1,000-song catalog & Full-Song Search state
   const [onlineSort, setOnlineSort] = useState<OnlineSortMode>('title');
+  const [selectedStyle, setSelectedStyle] = useState<MusicStyleFilter>('Todos');
   const [selectedLetter, setSelectedLetter] = useState<string>('ALL');
+  const [visibleLimit, setVisibleLimit] = useState<number>(200);
   const [onlineQuery, setOnlineQuery] = useState('');
   const [loadingTopId, setLoadingTopId] = useState<string | null>(null);
   const [customSearchResults, setCustomSearchResults] = useState<OnlineCatalogEntry[] | null>(null);
@@ -82,9 +91,18 @@ export function SongGallery({
 
   const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
 
-  const sortedTop200 = useMemo(() => {
+  const styleCounts = useMemo(() => {
+    const counts: Record<string, number> = { Todos: KARAOKE_CATALOG_1000.length };
+    for (const item of KARAOKE_CATALOG_1000) {
+      counts[item.genre] = (counts[item.genre] ?? 0) + 1;
+    }
+    return counts;
+  }, []);
+
+  const sortedCatalog = useMemo(() => {
     const q = onlineQuery.trim().toLowerCase();
-    const filtered = TOP_200_KARAOKE.filter((item) => {
+    const filtered = KARAOKE_CATALOG_1000.filter((item) => {
+      if (selectedStyle !== 'Todos' && item.genre !== selectedStyle) return false;
       if (selectedLetter !== 'ALL') {
         const keyStr = onlineSort === 'artist' ? item.artist : item.title;
         if (firstLetterOf(keyStr) !== selectedLetter) return false;
@@ -105,7 +123,13 @@ export function SongGallery({
       }
       return a.title.localeCompare(b.title, 'pt-BR', { sensitivity: 'base' });
     });
-  }, [onlineQuery, onlineSort, selectedLetter]);
+  }, [onlineQuery, onlineSort, selectedLetter, selectedStyle]);
+
+  const displayedCatalog = useMemo(
+    () => sortedCatalog.slice(0, visibleLimit),
+    [sortedCatalog, visibleLimit],
+  );
+  const remainingCount = Math.max(0, sortedCatalog.length - displayedCatalog.length);
 
   const handleOpenTop200Song = useCallback(
     async (item: TopKaraokeItem) => {
@@ -205,9 +229,9 @@ export function SongGallery({
             Vire as 5 cadeiras e busque a <span className="gradient-text">nota de 0 a 100</span>
           </h1>
           <p className="hero-desc">
-            Explore o <strong>Top 200 dos Karaokês</strong> em ordem alfabética ou por artista
-            (somente músicas completas, sem trechos de 30s), vire os 5 jurados no palco conforme sua
-            pontuação sobe (10, 20, 50, 70 e 90) e dispute o ranking!
+            Explore <strong>1.000 músicas de karaokê</strong> com filtro por estilo (Gospel anos 80
+            a hoje, Sertanejo, Pagode, Rock, Clássicos 90/2000 e MPB), playbacks de estúdio reais e
+            5 jurados dançando no palco!
           </p>
           <div className="hero-features">
             <button type="button" className="btn btn-primary btn-sm" onClick={onOpenMicTest}>
@@ -222,7 +246,7 @@ export function SongGallery({
               onClick={() => setTab('online')}
             >
               <Globe size={15} />
-              <span>Abrir Top 200 dos Karaokês</span>
+              <span>Explorar 1.000 Músicas</span>
             </button>
             <div className="hero-chip">
               <Sliders size={15} />
@@ -305,7 +329,7 @@ export function SongGallery({
             onClick={() => setTab('online')}
           >
             <Globe size={14} />
-            <span>Banco Online (Top {TOP_200_KARAOKE.length})</span>
+            <span>Banco Online ({KARAOKE_CATALOG_1000.length})</span>
           </button>
           <button
             type="button"
@@ -354,11 +378,11 @@ export function SongGallery({
             <div className="online-search-head">
               <div>
                 <h2 className="online-title">
-                  <Zap size={18} /> Banco Online — Top {TOP_200_KARAOKE.length} dos Karaokês (Apenas Músicas Completas)
+                  <Zap size={18} /> Biblioteca Online — {KARAOKE_CATALOG_1000.length} Músicas Completas
                 </h2>
                 <p className="online-subtitle">
-                  Sem comerciais e sem trechos curtos de 30 segundos. Escolha da lista A–Z / Artista
-                  abaixo ou pesquise qualquer música completa no banco LRCLIB + Audius.
+                  Playbacks de estúdio da versão original • Filtre por estilo musical, ordem
+                  alfabética (A–Z) ou por artista e clique em Carregar mais (+200).
                 </p>
               </div>
               <div className="sort-toggle-group">
@@ -368,6 +392,7 @@ export function SongGallery({
                   onClick={() => {
                     setOnlineSort('title');
                     setSelectedLetter('ALL');
+                    setVisibleLimit(200);
                   }}
                 >
                   <ArrowDownAZ size={14} />
@@ -379,6 +404,7 @@ export function SongGallery({
                   onClick={() => {
                     setOnlineSort('artist');
                     setSelectedLetter('ALL');
+                    setVisibleLimit(200);
                   }}
                 >
                   <Users size={14} />
@@ -392,10 +418,11 @@ export function SongGallery({
                 <Search size={18} />
                 <input
                   type="text"
-                  placeholder="Filtrar nas 200 mais tocadas ou pressionar Buscar para pesquisar outra música completa..."
+                  placeholder="Filtrar nas 1.000 músicas ou clicar em Buscar Online para pesquisar outra faixa..."
                   value={onlineQuery}
                   onChange={(e) => {
                     setOnlineQuery(e.target.value);
+                    setVisibleLimit(200);
                     if (!e.target.value.trim()) setCustomSearchResults(null);
                   }}
                 />
@@ -417,10 +444,36 @@ export function SongGallery({
                     setOnlineError(null);
                   }}
                 >
-                  Voltar ao Top {TOP_200_KARAOKE.length}
+                  Voltar às {KARAOKE_CATALOG_1000.length} músicas
                 </button>
               )}
             </form>
+
+            {/* Musical Style Filter Pills */}
+            {customSearchResults === null && (
+              <div className="style-filter-bar" aria-label="Filtrar por estilo musical">
+                <span className="style-filter-label">
+                  <Filter size={13} /> Estilo:
+                </span>
+                <div className="style-pills-scroll">
+                  {MUSIC_STYLE_FILTERS.map((style) => (
+                    <button
+                      key={style}
+                      type="button"
+                      className={`style-pill ${selectedStyle === style ? 'active' : ''}`}
+                      onClick={() => {
+                        setSelectedStyle(style);
+                        setSelectedLetter('ALL');
+                        setVisibleLimit(200);
+                      }}
+                    >
+                      <span>{style}</span>
+                      <span className="style-pill-count">{styleCounts[style] ?? 0}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Alphabet quick-jump strip */}
             {customSearchResults === null && (
@@ -428,7 +481,10 @@ export function SongGallery({
                 <button
                   type="button"
                   className={`alpha-btn ${selectedLetter === 'ALL' ? 'active' : ''}`}
-                  onClick={() => setSelectedLetter('ALL')}
+                  onClick={() => {
+                    setSelectedLetter('ALL');
+                    setVisibleLimit(200);
+                  }}
                 >
                   Todas
                 </button>
@@ -437,7 +493,10 @@ export function SongGallery({
                     key={letter}
                     type="button"
                     className={`alpha-btn ${selectedLetter === letter ? 'active' : ''}`}
-                    onClick={() => setSelectedLetter(letter)}
+                    onClick={() => {
+                      setSelectedLetter(letter);
+                      setVisibleLimit(200);
+                    }}
                   >
                     {letter}
                   </button>
@@ -538,82 +597,102 @@ export function SongGallery({
               })}
             </div>
           ) : (
-            /* Top 200 Karaoke Directory (Alphabetical or By Artist) */
+            /* 1,000-Song Karaoke Directory with +200 Load More pagination */
             <div className="top200-container">
               <div className="top200-summary-bar">
                 <span>
-                  Exibindo <strong>{sortedTop200.length}</strong> de {TOP_200_KARAOKE.length} músicas
-                  completas ({onlineSort === 'artist' ? 'ordenadas por Artista' : 'em Ordem Alfabética A–Z'})
+                  Exibindo <strong>{displayedCatalog.length}</strong> de{' '}
+                  <strong>{sortedCatalog.length}</strong> músicas completas
+                  {selectedStyle !== 'Todos' ? ` (${selectedStyle})` : ''} •{' '}
+                  {onlineSort === 'artist' ? 'por Artista' : 'Ordem Alfabética A–Z'}
                 </span>
               </div>
 
-              {sortedTop200.length === 0 ? (
+              {sortedCatalog.length === 0 ? (
                 <div className="empty-state">
                   <Music2 size={38} />
-                  <h3>Nenhuma das 200 músicas bate com esse filtro</h3>
+                  <h3>Nenhuma música bate com esse filtro</h3>
                   <p>
                     Clique em <strong>Buscar Online</strong> acima para procurar essa música no
-                    banco completo LRCLIB + Audius!
+                    banco completo de playbacks de estúdio!
                   </p>
                 </div>
               ) : (
-                <div className="top200-list">
-                  {sortedTop200.map((item) => {
-                    const isLoading = loadingTopId === item.id;
-                    const best = bestScores[item.id];
-                    const plays = playCounts[item.id] ?? 0;
+                <>
+                  <div className="top200-list">
+                    {displayedCatalog.map((item) => {
+                      const isLoading = loadingTopId === item.id;
+                      const best = bestScores[item.id];
+                      const plays = playCounts[item.id] ?? 0;
 
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className="top200-row"
-                        disabled={loadingTopId !== null}
-                        onClick={() => void handleOpenTop200Song(item)}
-                      >
-                        <div className="top200-letter-tag">
-                          {firstLetterOf(onlineSort === 'artist' ? item.artist : item.title)}
-                        </div>
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="top200-row"
+                          disabled={loadingTopId !== null}
+                          onClick={() => void handleOpenTop200Song(item)}
+                        >
+                          <div className="top200-letter-tag">
+                            {firstLetterOf(onlineSort === 'artist' ? item.artist : item.title)}
+                          </div>
 
-                        <div className="top200-main">
-                          <strong className="top200-song-title">
-                            {onlineSort === 'artist' ? item.artist : item.title}
-                          </strong>
-                          <span className="top200-song-sub">
-                            {onlineSort === 'artist' ? item.title : item.artist} • {item.genre}
-                          </span>
-                        </div>
-
-                        <div className="top200-meta">
-                          <span className="top200-key-pill">
-                            Tom {formatKeyShort(item.baseKeyIndex, item.mode)}
-                          </span>
-                          {plays > 0 && (
-                            <span className="plays-badge">
-                              <Flame size={11} /> {plays}x
+                          <div className="top200-main">
+                            <strong className="top200-song-title">
+                              {onlineSort === 'artist' ? item.artist : item.title}
+                            </strong>
+                            <span className="top200-song-sub">
+                              {onlineSort === 'artist' ? item.title : item.artist} • {item.genre}
                             </span>
-                          )}
-                          {best !== undefined && (
-                            <span className="best-score-pill">{best}/100</span>
-                          )}
-                          <span className="top200-play-pill">
-                            {isLoading ? (
-                              <>
-                                <Loader2 size={14} className="spin" />
-                                <span>Carregando...</span>
-                              </>
-                            ) : (
-                              <>
-                                <Play size={13} />
-                                <span>Cantar</span>
-                              </>
+                          </div>
+
+                          <div className="top200-meta">
+                            <span className="top200-key-pill hide-mobile">
+                              Tom {formatKeyShort(item.baseKeyIndex, item.mode)}
+                            </span>
+                            {plays > 0 && (
+                              <span className="plays-badge">
+                                <Flame size={11} /> {plays}x
+                              </span>
                             )}
-                          </span>
-                        </div>
+                            {best !== undefined && (
+                              <span className="best-score-pill">{best}/100</span>
+                            )}
+                            <span className="top200-play-pill">
+                              {isLoading ? (
+                                <>
+                                  <Loader2 size={14} className="spin" />
+                                  <span>Abrindo...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Play size={13} />
+                                  <span>Cantar</span>
+                                </>
+                              )}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {remainingCount > 0 && (
+                    <div className="load-more-wrap">
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-lg load-more-btn"
+                        onClick={() => setVisibleLimit((v) => v + 200)}
+                      >
+                        <PlusCircle size={18} />
+                        <span>
+                          Carregar mais (+{Math.min(200, remainingCount)} músicas) • faltam{' '}
+                          {remainingCount}
+                        </span>
                       </button>
-                    );
-                  })}
-                </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}

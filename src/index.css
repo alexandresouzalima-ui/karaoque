@@ -4286,3 +4286,348 @@ button {
     height: 82px;
   }
 }
+
+/* ==================== STYLE FILTER PILLS & LOAD MORE ==================== */
+.style-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.style-filter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+
+.style-pills-scroll {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 3px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.style-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-2);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.14s ease;
+}
+
+.style-pill:hover {
+  border-color: var(--cyan);
+  color: #fff;
+}
+
+.style-pill.active {
+  background: linear-gradient(135deg, rgba(255, 46, 147, 0.85), rgba(139, 92, 246, 0.9));
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 4px 16px rgba(255, 46, 147, 0.35);
+}
+
+.style-pill-count {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(7, 8, 17, 0.4);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 16px 0 8px;
+}
+
+.load-more-btn {
+  min-width: 280px;
+}
+
+/* ==================== NEW STAGE LAYOUT: BIG CENTERED LYRICS + COMPACT BOTTOM JUDGES ==================== */
+.stage-page {
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.stage-lyrics-hero-area {
+  position: relative;
+  flex: 1;
+  min-height: 210px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 28px;
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(34, 211, 238, 0.14), transparent 58%),
+    radial-gradient(ellipse at 20% 20%, rgba(139, 92, 246, 0.14), transparent 50%),
+    radial-gradient(ellipse at 80% 80%, rgba(255, 46, 147, 0.12), transparent 50%),
+    #060711;
+  overflow: hidden;
+}
+
+.hero-stage-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(139, 92, 246, 0.12), transparent 65%);
+  pointer-events: none;
+}
+
+.stage-lyrics-centered {
+  position: relative;
+  z-index: 2;
+  max-width: 960px;
+  width: 100%;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 12px 16px;
+}
+
+.lyric-active-hero {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: clamp(1.8rem, 4.6vw, 3.25rem);
+  font-weight: 800;
+  line-height: 1.22;
+  letter-spacing: -0.015em;
+  color: #ffffff;
+  text-shadow: 0 0 32px rgba(34, 211, 238, 0.45);
+}
+
+.lyric-next-hero {
+  font-size: clamp(0.98rem, 2vw, 1.3rem);
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+/* Compact 5-Judge Dock Below the Centered Lyrics */
+.stage-judges-bottom-dock {
+  flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: #090a17;
+}
+
+.voice-stage-compact {
+  min-height: 0;
+  padding: 8px 14px 8px;
+  gap: 6px;
+}
+
+.voice-stage-compact .voice-stage-top {
+  min-height: 24px;
+}
+
+.voice-stage-compact .voice-status-pill {
+  padding: 3px 11px;
+  font-size: 0.74rem;
+}
+
+.voice-stage-compact .voice-turn-toast {
+  padding: 4px 14px;
+  font-size: 0.8rem;
+}
+
+.voice-stage-compact .voice-judges-row {
+  max-width: 780px;
+  gap: 10px;
+  margin: 0 auto;
+}
+
+.voice-stage-compact .voice-seat-col {
+  gap: 4px;
+}
+
+.voice-stage-compact .chair-scene {
+  max-width: 112px;
+  aspect-ratio: 1 / 1.02;
+}
+
+.voice-stage-compact .chair-back-v {
+  font-size: 1.3rem;
+}
+
+.voice-stage-compact .chair-threshold-badge {
+  padding: 2px 8px;
+}
+
+.voice-stage-compact .chair-threshold-badge span {
+  font-size: 0.52rem;
+}
+
+.voice-stage-compact .chair-threshold-badge strong {
+  font-size: 0.98rem;
+}
+
+.voice-stage-compact .chair-back-name {
+  font-size: 0.65rem;
+}
+
+.voice-stage-compact .chair-buzzer-base {
+  height: 11px;
+}
+
+.voice-stage-compact .buzzer-btn-off {
+  width: 18px;
+  height: 5px;
+}
+
+.voice-stage-compact .chair-front-footer {
+  padding: 3px 4px;
+}
+
+.voice-stage-compact .judge-front-name {
+  font-size: 0.68rem;
+}
+
+.voice-stage-compact .judge-front-role {
+  display: none;
+}
+
+.voice-stage-compact .voice-floor-sign {
+  max-width: 112px;
+  font-size: 0.58rem;
+  padding: 3px 4px;
+  border-radius: 6px;
+}
+
+.voice-stage-compact .voice-stage-floor {
+  max-width: 780px;
+  padding-top: 4px;
+  gap: 4px;
+}
+
+.voice-stage-compact .voice-milestone-track {
+  height: 7px;
+}
+
+.voice-stage-compact .voice-milestone-dot {
+  width: 20px;
+  height: 20px;
+  font-size: 0.6rem;
+}
+
+.voice-stage-compact .voice-eq-bars {
+  display: none;
+}
+
+/* ==================== MOBILE WEB APP (PWA) POLISH ==================== */
+@media (max-width: 780px) {
+  .app-header-inner {
+    padding: 10px 14px;
+  }
+
+  .gallery-page {
+    padding: 14px 12px 48px;
+    gap: 16px;
+  }
+
+  .hero-banner {
+    padding: 20px 16px;
+    border-radius: 18px;
+  }
+
+  .filter-tabs {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tab-btn {
+    white-space: nowrap;
+    padding: 7px 11px;
+    font-size: 0.8rem;
+  }
+
+  .online-search-card {
+    padding: 14px 12px;
+  }
+
+  .style-filter-bar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .style-pills-scroll {
+    width: 100%;
+  }
+
+  .stage-lyrics-hero-area {
+    padding: 16px 12px;
+    min-height: 165px;
+  }
+
+  .lyric-active-hero {
+    font-size: clamp(1.45rem, 6.2vw, 2.15rem);
+  }
+
+  .lyric-next-hero {
+    font-size: 0.88rem;
+  }
+
+  .voice-stage-compact {
+    padding: 6px 6px 7px;
+  }
+
+  .voice-stage-compact .voice-judges-row {
+    gap: 5px;
+  }
+
+  .voice-stage-compact .chair-scene {
+    max-width: 72px;
+  }
+
+  .voice-stage-compact .chair-back-v {
+    font-size: 0.95rem;
+  }
+
+  .voice-stage-compact .chair-threshold-badge strong {
+    font-size: 0.84rem;
+  }
+
+  .voice-stage-compact .judge-front-name {
+    font-size: 0.56rem;
+  }
+
+  .voice-stage-compact .voice-floor-sign {
+    font-size: 0.48rem;
+    padding: 2px 1px;
+  }
+
+  .stage-sync-row {
+    padding: 5px 8px;
+  }
+
+  .sync-label {
+    display: none;
+  }
+
+  .stage-footer {
+    padding: 8px 10px 10px;
+    gap: 7px;
+  }
+
+  .load-more-btn {
+    width: 100%;
+    min-width: 0;
+  }
+}

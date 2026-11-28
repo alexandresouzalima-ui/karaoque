@@ -105,41 +105,74 @@ export function formatSemitoneShift(shift: number): string {
   return shift > 0 ? `+${shift} st` : `${shift} st`;
 }
 
+let sharedPreviewCtx: AudioContext | null = null;
+
 /**
- * Plays a short pleasant reference chord/note preview for the selected key
- * so the user can hear the chosen transposition right in the setup modal.
+ * Plays a clear, warm audible reference chord + root melody preview for the selected key
+ * so the user can reliably hear the chosen transposition on PC and mobile browsers.
  */
-export function previewKeyTone(
+export async function previewKeyTone(
   rootMidi: number,
   mode: MusicalMode,
   semitoneShift: number,
-): void {
-  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+): Promise<void> {
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   if (!AudioCtx) return;
 
-  const ctx = new AudioCtx();
-  const now = ctx.currentTime;
+  if (!sharedPreviewCtx || sharedPreviewCtx.state === 'closed') {
+    sharedPreviewCtx = new AudioCtx();
+  }
+  const ctx = sharedPreviewCtx;
+  if (ctx.state === 'suspended') {
+    await ctx.resume();
+  }
+
+  const now = ctx.currentTime + 0.02;
   const root = rootMidi + semitoneShift;
   const intervals = mode === 'Maior' ? [0, 4, 7, 12] : [0, 3, 7, 12];
 
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.75, now);
+  master.connect(ctx.destination);
+
   intervals.forEach((iv, idx) => {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = idx === 3 ? 'sine' : 'triangle';
-    osc.frequency.setValueAtTime(midiToFreq(root + iv), now + idx * 0.08);
+    const start = now + idx * 0.09;
+    const freq = midiToFreq(root + iv);
 
-    const start = now + idx * 0.08;
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(0.14, start + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.85);
+    // Fundamental + soft octave overtone so it cuts through laptop & phone speakers clearly
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const noteGain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
 
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(start);
-    osc.stop(start + 0.9);
+    osc1.type = 'triangle';
+    osc1.frequency.setValueAtTime(freq, start);
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(freq * 2, start);
+
+    const overtoneGain = ctx.createGain();
+    overtoneGain.gain.setValueAtTime(0.22, start);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2800, start);
+    filter.frequency.exponentialRampToValueAtTime(1100, start + 1.05);
+
+    noteGain.gain.setValueAtTime(0.0001, start);
+    noteGain.gain.linearRampToValueAtTime(0.32, start + 0.025);
+    noteGain.gain.exponentialRampToValueAtTime(0.14, start + 0.45);
+    noteGain.gain.exponentialRampToValueAtTime(0.0001, start + 1.15);
+
+    osc1.connect(filter);
+    osc2.connect(overtoneGain);
+    overtoneGain.connect(filter);
+    filter.connect(noteGain);
+    noteGain.connect(master);
+
+    osc1.start(start);
+    osc2.start(start);
+    osc1.stop(start + 1.2);
+    osc2.stop(start + 1.2);
   });
-
-  window.setTimeout(() => {
-    void ctx.close();
-  }, 1300);
 }
