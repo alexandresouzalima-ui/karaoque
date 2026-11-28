@@ -530,71 +530,48 @@ export function KaraokeStage({
         </div>
       </div>
 
-      {/* CENTER HERO STAGE: Giant Centered Karaoke Lyrics */}
+      {/* CENTER HERO STAGE: Giant Centered Karaoke Lyrics (ZERO overlapping elements!) */}
       <div className="stage-lyrics-hero-area">
         <div className="hero-stage-glow" aria-hidden="true" />
 
-        {/* Compact Studio Playback Dock (top-right corner) */}
-        {usesYouTubePlayback && (
-          <div className="studio-playback-dock">
-            <div className="studio-dock-video" ref={ytContainerRef} />
-            <div className="studio-dock-meta">
-              <span className="studio-dock-title" title={activePlayback?.title}>
-                {activePlayback?.title}
-              </span>
-              {playbackList.length > 1 && (
-                <button
-                  type="button"
-                  className="sync-btn"
-                  onClick={handleSwitchPlayback}
-                  title="Testar outra versão de playback de estúdio"
-                >
-                  <RefreshCw size={12} />
-                  <span>
-                    Trocar ({playbackIdx + 1}/{playbackList.length})
-                  </span>
-                </button>
+        {/* Only render centered lyrics when no blocking overlay (countdown / pause / error) is active */}
+        {countdown === null && !isBuffering && !isPaused && !micError && !playbackError && !versePickerOpen && (
+          <div className="stage-lyrics-centered">
+            <div className="lyric-active lyric-active-hero">
+              {activeLine ? (
+                (() => {
+                  const words = activeLine.text.split(/\s+/).filter(Boolean);
+                  const dur = Math.max(0.25, activeLine.end - activeLine.start);
+                  const prog = Math.max(0, Math.min(1, (uiLyricTime - activeLine.start) / dur));
+                  const activeWordCount = Math.ceil(prog * words.length);
+                  return (
+                    <span className="lyric-sweep-line">
+                      {words.map((w, idx) => (
+                        <span
+                          key={idx}
+                          className={idx < activeWordCount ? 'lyric-word-lit' : 'lyric-word-dim'}
+                        >
+                          {w}{' '}
+                        </span>
+                      ))}
+                    </span>
+                  );
+                })()
+              ) : nextLine && secondsUntilNext !== null ? (
+                secondsUntilNext > 0 ? (
+                  `♪ Introdução — entra em ${secondsUntilNext}s ♪`
+                ) : (
+                  '♪ Prepare-se para entrar... ♪'
+                )
+              ) : (
+                '♪ Cante acompanhando o playback de estúdio ♪'
               )}
+            </div>
+            <div className="lyric-next lyric-next-hero">
+              {nextLine ? `A seguir: ${nextLine.text}` : ''}
             </div>
           </div>
         )}
-
-        {/* Centered Large Karaoke Lyrics */}
-        <div className="stage-lyrics-centered">
-          <div className="lyric-active lyric-active-hero">
-            {activeLine ? (
-              (() => {
-                const words = activeLine.text.split(/\s+/).filter(Boolean);
-                const dur = Math.max(0.25, activeLine.end - activeLine.start);
-                const prog = Math.max(0, Math.min(1, (uiLyricTime - activeLine.start) / dur));
-                const activeWordCount = Math.ceil(prog * words.length);
-                return (
-                  <span className="lyric-sweep-line">
-                    {words.map((w, idx) => (
-                      <span
-                        key={idx}
-                        className={idx < activeWordCount ? 'lyric-word-lit' : 'lyric-word-dim'}
-                      >
-                        {w}{' '}
-                      </span>
-                    ))}
-                  </span>
-                );
-              })()
-            ) : nextLine && secondsUntilNext !== null ? (
-              secondsUntilNext > 0 ? (
-                `♪ Introdução — entra em ${secondsUntilNext}s ♪`
-              ) : (
-                '♪ Prepare-se para entrar... ♪'
-              )
-            ) : (
-              '♪ Cante acompanhando o playback de estúdio ♪'
-            )}
-          </div>
-          <div className="lyric-next lyric-next-hero">
-            {nextLine ? `A seguir: ${nextLine.text}` : ''}
-          </div>
-        </div>
 
         {countdown !== null && micReady && (
           <div className="stage-overlay">
@@ -726,14 +703,41 @@ export function KaraokeStage({
         />
       </div>
 
-      {/* Bottom Transport, Live Sync Bar & Mic Meter */}
+      {/* Bottom Transport, Embedded Studio Mini-Player, Sync Bar & Mic Meter */}
       <div className="stage-footer">
-        <div className="stage-progress-row">
-          <span className="mono-time">{formatDuration(uiAudioTime)}</span>
-          <div className="progress-track">
-            <div className="progress-fill" style={{ width: `${progressPct}%` }} />
+        <div className="stage-player-strip">
+          {usesYouTubePlayback && (
+            <div className="embedded-studio-player">
+              <div className="embedded-studio-thumb" ref={ytContainerRef} />
+              <div className="embedded-studio-info">
+                <span className="embedded-studio-label">Playback de Estúdio</span>
+                <span className="embedded-studio-title" title={activePlayback?.title}>
+                  {activePlayback?.title}
+                </span>
+              </div>
+              {playbackList.length > 1 && (
+                <button
+                  type="button"
+                  className="sync-btn"
+                  onClick={handleSwitchPlayback}
+                  title="Trocar versão do playback de estúdio"
+                >
+                  <RefreshCw size={12} />
+                  <span>
+                    {playbackIdx + 1}/{playbackList.length}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="stage-progress-row">
+            <span className="mono-time">{formatDuration(uiAudioTime)}</span>
+            <div className="progress-track">
+              <div className="progress-fill" style={{ width: `${progressPct}%` }} />
+            </div>
+            <span className="mono-time">{formatDuration(uiDuration)}</span>
           </div>
-          <span className="mono-time">{formatDuration(uiDuration)}</span>
         </div>
 
         <div className="stage-sync-row">

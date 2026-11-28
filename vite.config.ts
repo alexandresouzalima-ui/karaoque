@@ -45,6 +45,17 @@ function scorePlaybackCandidate(
     score += 14;
   }
 
+  // HUGE priority for Official Artist Studio Playbacks (e.g. "Cassiane - 500 Graus (Playback)" or "- Topic")
+  // because official artist playbacks have ZERO YouTube channel intros and exact studio duration!
+  const normAuthor = normalizeStr(author);
+  const isOfficialArtistChannel =
+    (normTargetArtist.length > 2 && normAuthor.includes(normTargetArtist)) ||
+    normAuthor.endsWith('- topic') ||
+    normAuthor.endsWith('topic');
+  if (isOfficialArtistChannel && /\b(playback|karaoke|instrumental)\b/.test(normTitle)) {
+    score += 48;
+  }
+
   // Strongly prioritize real studio karaoke / instrumental playbacks
   if (/\b(playback|karaoke|instrumental|backing track|sem voz|multitrack)\b/.test(norm)) {
     score += 34;
@@ -52,8 +63,12 @@ function scorePlaybackCandidate(
   if (/\b(original|versao original|studio|estudio|oficial|tom original|hd|hq)\b/.test(norm)) {
     score += 20;
   }
-  if (/\b(karaoke|playback|sing king|karafun|cantar|sing)\b/.test(normalizeStr(author))) {
-    score += 14;
+  if (/\b(karaoke|playback|sing king|karafun|cantar|sing)\b/.test(normAuthor)) {
+    score += 10;
+  }
+  // Slightly penalize fan-made "com legenda / fundo preto" videos which often add a 4-8s channel intro!
+  if (/\b(legendado|fundo preto|com legenda|canal|inscreva)\b/.test(norm)) {
+    score -= 14;
   }
 
   // Strongly penalize solo piano/midi/acoustic/remix/tutorials/live versions

@@ -13,7 +13,6 @@ import {
   Clock,
 } from 'lucide-react';
 import { PlaybackDefaults, SessionConfig, Song } from '../types/karaoke';
-import { parseLrc } from '../utils/lrcParser';
 import {
   formatDuration,
   formatKeyName,
@@ -61,22 +60,7 @@ export function SongSetupModal({
     song.source === 'imported' ? (playbackDefaults?.defaultRemoveVocals ?? false) : false,
   );
   const [selectedVideoId, setSelectedVideoId] = useState<string | undefined>(song.youtubeVideoId);
-  const [selectedLyricId, setSelectedLyricId] = useState<number | undefined>(
-    song.lyricCandidates?.[0]?.id,
-  );
-  const [activeLyrics, setActiveLyrics] = useState(song.lyrics);
   const [previewPlaying, setPreviewPlaying] = useState(false);
-
-  const handleSelectLyricCandidate = (candId: number) => {
-    const found = song.lyricCandidates?.find((c) => c.id === candId);
-    if (!found) return;
-    setSelectedLyricId(candId);
-    const parsed = parseLrc(found.syncedLyrics, song.duration);
-    if (parsed.length > 0) {
-      setActiveLyrics(parsed);
-      onChangeLyricDelay?.(0);
-    }
-  };
 
   // Quick microphone test state
   const [micTesting, setMicTesting] = useState(false);
@@ -157,10 +141,8 @@ export function SongSetupModal({
 
   const handleStart = () => {
     stopMicTest();
-    const songToPlay: Song =
-      activeLyrics !== song.lyrics ? { ...song, lyrics: activeLyrics } : song;
     onStart({
-      song: songToPlay,
+      song,
       semitoneShift,
       vocalGuide,
       backingVolume,
@@ -420,37 +402,12 @@ export function SongSetupModal({
               <div className="panel-header">
                 <span className="panel-title">
                   <FileText size={17} />
-                  Letra & Melodia ({activeLyrics.length} versos)
+                  Letra & Melodia ({song.lyrics.length} versos)
                 </span>
                 <span className="mono-chip">{song.notes.length} notas</span>
               </div>
 
-              {song.lyricCandidates && song.lyricCandidates.length > 1 && (
-                <div className="playback-picker-box">
-                  <span className="playback-picker-label">
-                    Versão da letra (confira a 1ª frase antes de cantar):
-                  </span>
-                  <div className="playback-picker-list">
-                    {song.lyricCandidates.map((cand) => (
-                      <button
-                        key={cand.id}
-                        type="button"
-                        className={`playback-cand-btn ${selectedLyricId === cand.id ? 'active' : ''}`}
-                        onClick={() => handleSelectLyricCandidate(cand.id)}
-                      >
-                        <strong className="playback-cand-title">
-                          “{cand.firstLinePreview}”
-                        </strong>
-                        <span className="playback-cand-meta">
-                          1ª voz: {formatDuration(cand.firstLyricSec)} • {cand.albumName}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {activeLyrics.length > 0 && onChangeLyricDelay && (
+              {song.lyrics.length > 0 && onChangeLyricDelay && (
                 <div className="intro-sync-editor">
                   <span className="intro-sync-title">
                     <Clock size={14} />
@@ -469,11 +426,11 @@ export function SongSetupModal({
                       step={0.5}
                       min={0}
                       max={300}
-                      value={Math.max(0, Math.round((activeLyrics[0].start + lyricDelaySec) * 10) / 10)}
+                      value={Math.max(0, Math.round((song.lyrics[0].start + lyricDelaySec) * 10) / 10)}
                       onChange={(e) => {
                         const target = Number(e.target.value);
                         if (!Number.isNaN(target)) {
-                          onChangeLyricDelay(Math.round((target - activeLyrics[0].start) * 10) / 10);
+                          onChangeLyricDelay(Math.round((target - song.lyrics[0].start) * 10) / 10);
                         }
                       }}
                       className="intro-sec-input"
@@ -502,8 +459,8 @@ export function SongSetupModal({
               )}
 
               <div className="lyrics-preview-list">
-                {activeLyrics.length > 0 ? (
-                  activeLyrics.map((line, idx) => (
+                {song.lyrics.length > 0 ? (
+                  song.lyrics.map((line, idx) => (
                     <div key={idx} className="lyrics-preview-item">
                       <span className="lyrics-time">
                         {formatDuration(Math.max(0, line.start + lyricDelaySec))}

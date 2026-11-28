@@ -4,7 +4,7 @@ const BEST_SCORES_KEY = 'karaoque_best_scores_v1';
 const FAVORITES_KEY = 'karaoque_favorites_v1';
 const PLAY_COUNTS_KEY = 'karaoque_play_counts_v1';
 const RANKING_KEY = 'karaoque_ranking_v1';
-const SAVED_ONLINE_SONGS_KEY = 'karaoque_saved_online_songs_v7';
+const SAVED_ONLINE_SONGS_KEY = 'karaoque_saved_online_songs_v8';
 const LYRIC_DELAYS_KEY = 'karaoque_lyric_delays_v1';
 const PLAYBACK_DEFAULTS_KEY = 'karaoque_playback_defaults_v1';
 

@@ -359,23 +359,27 @@ function rankLrcRecords(
       }
       score += Math.min(24, consensusPeers * 8);
 
-      // 4. Realistic intro check (starting at 0.2s is often a spoken crowd shout or corrupted LRC)
-      if (item.firstSec < 1.2) {
-        score -= 18;
+      // 4. Duration closeness to the actual studio playback audio (CRITICAL for exact sync!)
+      const durationDiff =
+        targetDurationSec && targetDurationSec > 20 && item.rec.duration
+          ? Math.abs(item.rec.duration - targetDurationSec)
+          : null;
+
+      if (durationDiff !== null) {
+        if (durationDiff <= 4) score += 58;
+        else if (durationDiff <= 8) score += 42;
+        else if (durationDiff <= 15) score += 20;
+        else if (durationDiff > 25) score -= 45;
+      }
+
+      // 5. Realistic intro check (only penalize <1.2s if duration does NOT closely match the studio track)
+      if (item.firstSec < 1.2 && (durationDiff === null || durationDiff > 6)) {
+        score -= 16;
       } else if (item.firstSec >= 4 && item.firstSec <= 45) {
-        score += 10;
+        score += 8;
       }
 
-      // 5. Duration closeness to the studio audio
-      if (targetDurationSec && targetDurationSec > 20 && item.rec.duration) {
-        const diff = Math.abs(item.rec.duration - targetDurationSec);
-        if (diff <= 3) score += 28;
-        else if (diff <= 8) score += 20;
-        else if (diff <= 16) score += 10;
-        else if (diff > 35) score -= 12;
-      }
-
-      // 6. Mild preference for studio over live (small enough that authentic lyrics ALWAYS win!)
+      // 6. Mild preference for studio over live
       if (isLikelyLiveVersion(item.rec)) {
         score -= 6;
       } else {
