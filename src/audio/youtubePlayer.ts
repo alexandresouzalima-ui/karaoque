@@ -4,7 +4,9 @@ interface YTPlayerInstance {
   stopVideo: () => void;
   seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
   setVolume: (volume: number) => void;
+  mute?: () => void;
   unMute?: () => void;
+  getIframe?: () => HTMLIFrameElement;
   getCurrentTime: () => number;
   getDuration: () => number;
   getPlayerState: () => number;
@@ -92,9 +94,20 @@ function loadYouTubeIframeApi(): Promise<YTNamespace> {
   return apiLoadPromise;
 }
 
+export function preloadYouTubeIframeApi(): void {
+  void loadYouTubeIframeApi().catch(() => {
+    // ignore preload errors; will retry on mount
+  });
+}
+
 export interface StudioYouTubeCallbacks {
   onStateChange?: (state: 'playing' | 'paused' | 'buffering' | 'ended') => void;
   onError?: (code: number) => void;
+}
+
+export interface MountYouTubeOptions {
+  autoplay?: boolean;
+  startMuted?: boolean;
 }
 
 export class StudioYouTubePlayer {
@@ -108,7 +121,12 @@ export class StudioYouTubePlayer {
     this.callbacks = callbacks;
   }
 
-  async mount(container: HTMLElement, videoId: string, volume01: number): Promise<void> {
+  async mount(
+    container: HTMLElement,
+    videoId: string,
+    volume01: number,
+    options: MountYouTubeOptions = {},
+  ): Promise<void> {
     const YT = await loadYouTubeIframeApi();
     this.destroy();
 
@@ -122,7 +140,8 @@ export class StudioYouTubePlayer {
         width: '100%',
         height: '100%',
         playerVars: {
-          autoplay: 0,
+          autoplay: options.autoplay ? 1 : 0,
+          mute: options.startMuted ? 1 : 0,
           controls: 1,
           rel: 0,
           modestbranding: 1,
@@ -135,7 +154,36 @@ export class StudioYouTubePlayer {
         events: {
           onReady: (e) => {
             this.ready = true;
+            try {
+              const iframe = e.target.getIframe?.();
+              if (iframe) {
+                iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
+                iframe.setAttribute('playsinline', '1');
+              }
+            } catch {
+              // ignore
+            }
+            if (options.startMuted) {
+              try {
+                e.target.mute?.();
+              } catch {
+                // ignore
+              }
+            } else {
+              try {
+                e.target.unMute?.();
+              } catch {
+                // ignore
+              }
+            }
             e.target.setVolume(Math.round(Math.max(0, Math.min(1, volume01)) * 100));
+            if (options.autoplay) {
+              try {
+                e.target.playVideo();
+              } catch {
+                // ignore
+              }
+            }
             resolve();
           },
           onStateChange: (e) => {
@@ -168,10 +216,13 @@ export class StudioYouTubePlayer {
     });
   }
 
-  play(fromSec?: number): void {
+  play(fromSec?: number, volume01?: number): void {
     if (!this.player || !this.ready) return;
     try {
       this.player.unMute?.();
+      if (volume01 !== undefined) {
+        this.player.setVolume(Math.round(Math.max(0, Math.min(1, volume01)) * 100));
+      }
     } catch {
       // ignore
     }
@@ -179,6 +230,15 @@ export class StudioYouTubePlayer {
       this.player.seekTo(Math.max(0, fromSec), true);
     }
     this.player.playVideo();
+  }
+
+  getPlayerState(): number {
+    if (!this.player || !this.ready) return -1;
+    try {
+      return this.player.getPlayerState();
+    } catch {
+      return -1;
+    }
   }
 
   pause(): void {

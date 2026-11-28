@@ -40,6 +40,7 @@ interface KaraokeStageProps {
   config: SessionConfig;
   initialLyricDelay?: number;
   onSaveLyricDelay?: (songId: string, delaySec: number) => void;
+  onMicApproved?: () => void;
   onExit: () => void;
   onFinish: (result: SongResult) => void;
 }
@@ -63,6 +64,7 @@ export function KaraokeStage({
   config,
   initialLyricDelay = 0,
   onSaveLyricDelay,
+  onMicApproved,
   onExit,
   onFinish,
 }: KaraokeStageProps) {
@@ -113,9 +115,15 @@ export function KaraokeStage({
   const playbackRequestedRef = useRef(false);
   const ytReadyRef = useRef(false);
   const isPlayingRef = useRef(false);
+  const inCountdownRef = useRef(initialCountdown > 0);
+  const autoplayRetryRef = useRef<number | null>(null);
   const autoplayWatchdogRef = useRef<number | null>(null);
 
   const clearAutoplayWatchdog = useCallback(() => {
+    if (autoplayRetryRef.current !== null) {
+      window.clearTimeout(autoplayRetryRef.current);
+      autoplayRetryRef.current = null;
+    }
     if (autoplayWatchdogRef.current !== null) {
       window.clearTimeout(autoplayWatchdogRef.current);
       autoplayWatchdogRef.current = null;
@@ -123,16 +131,34 @@ export function KaraokeStage({
   }, []);
 
   const scheduleAutoplayWatchdog = useCallback(
-    (delayMs = 1500) => {
+    (delayMs = 4200) => {
       clearAutoplayWatchdog();
-      autoplayWatchdogRef.current = window.setTimeout(() => {
+      // Silent retry after 1.1s before ever bothering the user
+      autoplayRetryRef.current = window.setTimeout(() => {
         if (!isPlayingRef.current && !finishedRef.current && playbackRequestedRef.current) {
-          setIsBuffering(false);
-          setNeedsTapToStart(true);
+          if (usesYouTubePlayback && ytReadyRef.current && ytPlayerRef.current) {
+            const st = ytPlayerRef.current.getPlayerState();
+            if (st !== 1 && st !== 3) {
+              ytPlayerRef.current.play(0, config.backingVolume);
+            }
+          }
         }
+      }, 1100);
+
+      // Only show "Tocar Música Agora" if truly hard-blocked after 4.2s (NOT while buffering!)
+      autoplayWatchdogRef.current = window.setTimeout(() => {
+        if (isPlayingRef.current || finishedRef.current || !playbackRequestedRef.current) return;
+        if (usesYouTubePlayback && ytPlayerRef.current) {
+          const st = ytPlayerRef.current.getPlayerState();
+          const curTime = ytPlayerRef.current.getCurrentTime();
+          // 1 = PLAYING, 3 = BUFFERING — do NOT interrupt if playing or buffering!
+          if (st === 1 || st === 3 || curTime > 0.15) return;
+        }
+        setIsBuffering(false);
+        setNeedsTapToStart(true);
       }, delayMs);
     },
-    [clearAutoplayWatchdog],
+    [clearAutoplayWatchdog, config.backingVolume, usesYouTubePlayback],
   );
 
   const updateLyricDelay = useCallback(
@@ -229,6 +255,8 @@ export function KaraokeStage({
     try {
       await detectorRef.current.start(config.micDeviceId);
       setMicReady(true);
+      onMicApproved?.();
+      inCountdownRef.current = initialCountdown > 0;
       setCountdown(initialCountdown);
     } catch (err) {
       setMicReady(false);
@@ -251,14 +279,22 @@ export function KaraokeStage({
 
   const startPlaybackNow = useCallback(
     (fromSec = 0) => {
+      inCountdownRef.current = false;
       playbackRequestedRef.current = true;
       setIsPaused(false);
       setNeedsTapToStart(false);
 
       if (usesYouTubePlayback) {
         if (ytReadyRef.current && ytPlayerRef.current) {
-          ytPlayerRef.current.play(fromSec);
-          scheduleAutoplayWatchdog(1500);
+          ytPlayerRef.current.play(fromSec, config.backingVolume);
+          if (ytPlayerRef.current.playing || ytPlayerRef.current.getPlayerState() === 1) {
+            isPlayingRef.current = true;
+            clearAutoplayWatchdog();
+            setIsBuffering(false);
+            setNeedsTapToStart(false);
+          } else {
+            scheduleAutoplayWatchdog(4200);
+          }
         } else {
           setIsBuffering(true);
         }
@@ -284,9 +320,16 @@ export function KaraokeStage({
         }
       };
       void startLocal();
-      scheduleAutoplayWatchdog(1800);
+      scheduleAutoplayWatchdog(3500);
     },
-    [clearAutoplayWatchdog, scheduleAutoplayWatchdog, song.audioUrl, song.source, usesYouTubePlayback],
+    [
+      clearAutoplayWatchdog,
+      config.backingVolume,
+      scheduleAutoplayWatchdog,
+      song.audioUrl,
+      song.source,
+      usesYouTubePlayback,
+    ],
   );
 
   const handleManualStartTap = useCallback(() => {
@@ -334,6 +377,8 @@ export function KaraokeStage({
     const yt = new StudioYouTubePlayer({
       onStateChange: (state) => {
         if (cancelled) return;
+        // During 3-2-1 countdown, YouTube is silently pre-buffering/warming up; do not start UI clock yet!
+        if (inCountdownRef.current) return;
         if (state === 'playing') {
           isPlayingRef.current = true;
           clearAutoplayWatchdog();
@@ -369,16 +414,20 @@ export function KaraokeStage({
     ytPlayerRef.current?.destroy();
     ytPlayerRef.current = yt;
 
+    // Warm-start YouTube immediately with autoplay: true (muted during 3-2-1 countdown)
+    // so mobile browsers unlock and buffer the playback right inside the user's tap!
     void yt
-      .mount(ytContainerRef.current, activePlayback.videoId, config.backingVolume)
+      .mount(ytContainerRef.current, activePlayback.videoId, config.backingVolume, {
+        autoplay: true,
+        startMuted: inCountdownRef.current,
+      })
       .then(() => {
         if (cancelled) return;
         ytReadyRef.current = true;
         setIsBuffering(false);
-        // Always start immediately if countdown already finished while YouTube was loading!
-        if (playbackRequestedRef.current) {
-          yt.play(0);
-          scheduleAutoplayWatchdog(1500);
+        if (playbackRequestedRef.current && !inCountdownRef.current) {
+          yt.play(0, config.backingVolume);
+          scheduleAutoplayWatchdog(4200);
         }
       })
       .catch(() => {
@@ -426,9 +475,11 @@ export function KaraokeStage({
       const detector = detectorRef.current;
       const scorer = scorerRef.current;
 
-      const playingNow = usesYouTubePlayback
-        ? Boolean(ytPlayerRef.current?.playing && !ytPlayerRef.current?.buffering)
-        : Boolean(playerRef.current?.playing && !playerRef.current?.buffering);
+      const playingNow =
+        !inCountdownRef.current &&
+        (usesYouTubePlayback
+          ? Boolean(ytPlayerRef.current?.playing && !ytPlayerRef.current?.buffering)
+          : Boolean(playerRef.current?.playing && !playerRef.current?.buffering));
 
       if (playingNow) {
         const audioTime = usesYouTubePlayback
@@ -512,6 +563,7 @@ export function KaraokeStage({
     clearAutoplayWatchdog();
     playbackRequestedRef.current = false;
     isPlayingRef.current = false;
+    inCountdownRef.current = initialCountdown > 0;
     playerRef.current?.stop();
     ytPlayerRef.current?.pause();
     scorerRef.current?.reset();

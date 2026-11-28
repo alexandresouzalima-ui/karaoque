@@ -15,6 +15,8 @@ export const DEFAULT_PLAYBACK_SETTINGS: PlaybackDefaults = {
   defaultRemoveVocals: false,
   countdownSeconds: 3,
   micDeviceId: undefined,
+  autoApproveMic: true,
+  micApproved: false,
 };
 
 function safeReadJson<T>(key: string, fallback: T): T {

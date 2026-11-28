@@ -107,6 +107,10 @@ export interface PlaybackDefaults {
   defaultRemoveVocals: boolean;
   countdownSeconds: 0 | 3 | 5;
   micDeviceId?: string;
+  /** Automatically approve & reuse microphone across songs without re-prompting */
+  autoApproveMic: boolean;
+  /** Persisted flag indicating the user already approved microphone access */
+  micApproved: boolean;
 }
 
 export type PitchQuality = 'perfect' | 'good' | 'almost' | 'off' | 'silent';

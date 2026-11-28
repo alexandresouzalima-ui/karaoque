@@ -4717,6 +4717,12 @@ button {
   width: 100%;
 }
 
+.mic-default-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .settings-status-pill {
   display: inline-flex;
   align-items: center;

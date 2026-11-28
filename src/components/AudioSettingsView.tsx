@@ -15,14 +15,19 @@ import {
 } from 'lucide-react';
 import { PlaybackDefaults } from '../types/karaoke';
 import { DEFAULT_PLAYBACK_SETTINGS } from '../utils/storage';
-import { formatSemitoneShift, previewKeyTone } from '../utils/musicTheory';
-import { listAudioInputDevices } from '../audio/pitchDetector';
+import { formatSemitoneShift, previewKeyTone, unlockAudioContext } from '../utils/musicTheory';
+import {
+  listAudioInputDevices,
+  preApproveMicrophone,
+  setKeepWarmMicStream,
+} from '../audio/pitchDetector';
 
 interface AudioSettingsViewProps {
   defaults: PlaybackDefaults;
   micVerified: boolean;
   rankingCount: number;
   onUpdateDefaults: (next: PlaybackDefaults) => void;
+  onMicApproved: () => void;
   onOpenMicTest: () => void;
   onOpenRanking: () => void;
   onOpenImport: () => void;
@@ -33,16 +38,45 @@ export function AudioSettingsView({
   micVerified,
   rankingCount,
   onUpdateDefaults,
+  onMicApproved,
   onOpenMicTest,
   onOpenRanking,
   onOpenImport,
 }: AudioSettingsViewProps) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [previewing, setPreviewing] = useState(false);
+  const [approvingMic, setApprovingMic] = useState(false);
+  const [micApproveError, setMicApproveError] = useState<string | null>(null);
 
   useEffect(() => {
     void listAudioInputDevices().then(setDevices).catch(() => {});
   }, [micVerified]);
+
+  const handleApproveMicDefault = async () => {
+    unlockAudioContext();
+    setApprovingMic(true);
+    setMicApproveError(null);
+    try {
+      setKeepWarmMicStream(true);
+      await preApproveMicrophone(defaults.micDeviceId);
+      onUpdateDefaults({
+        ...defaults,
+        autoApproveMic: true,
+        micApproved: true,
+      });
+      onMicApproved();
+      const updated = await listAudioInputDevices();
+      setDevices(updated);
+    } catch (err) {
+      setMicApproveError(
+        err instanceof Error
+          ? err.message
+          : 'Permita o microfone no navegador para ativar a aprovação automática.',
+      );
+    } finally {
+      setApprovingMic(false);
+    }
+  };
 
   const handlePreviewDefaultTone = async () => {
     setPreviewing(true);
@@ -67,37 +101,71 @@ export function AudioSettingsView({
         </div>
       </div>
 
-      {/* Section 1: Microphone Test & Input Device */}
+      {/* Section 1: Microphone Test & Default Auto-Approval */}
       <section className="settings-card">
         <div className="panel-header">
           <span className="panel-title">
             <Mic size={17} />
-            Teste do Áudio do Microfone
+            Microfone & Aprovação Padrão
           </span>
           <span className={`settings-status-pill ${micVerified ? 'ok' : 'pending'}`}>
             {micVerified ? (
               <>
-                <CheckCircle2 size={13} /> Verificado
+                <CheckCircle2 size={13} /> Aprovado (Padrão)
               </>
             ) : (
-              'Recomendado testar'
+              'Pendente'
             )}
           </span>
         </div>
 
-        <p className="settings-desc">
-          Veja a onda da sua voz ao vivo, confira a nota detectada e grave 4 segundos para ouvir se
-          o áudio está limpo.
-        </p>
+        <label className="toggle-row">
+          <div>
+            <div className="toggle-label">Aprovar microfone automaticamente ao cantar</div>
+            <div className="toggle-hint">
+              Mantém o microfone autorizado como padrão entre as músicas sem pedir permissão toda hora
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={defaults.autoApproveMic}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              setKeepWarmMicStream(checked);
+              onUpdateDefaults({ ...defaults, autoApproveMic: checked });
+            }}
+            className="toggle-switch"
+          />
+        </label>
 
-        <button
-          type="button"
-          className="btn btn-primary btn-lg settings-full-btn"
-          onClick={onOpenMicTest}
-        >
-          <Mic size={18} />
-          <span>{micVerified ? 'Testar Microfone Novamente' : 'Abrir Teste Completo do Microfone'}</span>
-        </button>
+        <div className="mic-default-actions">
+          <button
+            type="button"
+            className={`btn btn-lg settings-full-btn ${micVerified ? 'btn-verified' : 'btn-primary'}`}
+            disabled={approvingMic}
+            onClick={() => void handleApproveMicDefault()}
+          >
+            {micVerified ? <CheckCircle2 size={18} /> : <Mic size={18} />}
+            <span>
+              {approvingMic
+                ? 'Autorizando microfone...'
+                : micVerified
+                  ? 'Microfone Aprovado como Padrão ✓'
+                  : 'Aprovar Microfone como Padrão Agora'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary settings-full-btn"
+            onClick={onOpenMicTest}
+          >
+            <Mic size={16} />
+            <span>Abrir Teste Completo (Onda + Gravar/Ouvir)</span>
+          </button>
+        </div>
+
+        {micApproveError && <p className="error-text">{micApproveError}</p>}
 
         {devices.length > 0 && (
           <label className="form-field">

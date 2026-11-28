@@ -10,6 +10,11 @@ import {
 import { DEMO_SONGS } from './data/demoSongs';
 import { getScoreRank } from './audio/scoringEngine';
 import {
+  checkMicrophonePermission,
+  setKeepWarmMicStream,
+} from './audio/pitchDetector';
+import { preloadYouTubeIframeApi } from './audio/youtubePlayer';
+import {
   loadBestScores,
   loadFavoriteIds,
   loadLyricDelays,
@@ -55,7 +60,7 @@ export function App() {
   const [rankingOpen, setRankingOpen] = useState(false);
 
   const [micTestOpen, setMicTestOpen] = useState(false);
-  const [micVerified, setMicVerified] = useState(false);
+  const [micVerified, setMicVerified] = useState<boolean>(() => playbackDefaults.micApproved);
 
   const [activeSession, setActiveSession] = useState<SessionConfig | null>(null);
   const [stageLaunchId, setStageLaunchId] = useState(0);
@@ -76,6 +81,22 @@ export function App() {
   useEffect(() => saveOnlineSongs(savedOnlineSongs), [savedOnlineSongs]);
   useEffect(() => saveLyricDelays(lyricDelays), [lyricDelays]);
   useEffect(() => savePlaybackDefaults(playbackDefaults), [playbackDefaults]);
+
+  // Keep warm mic stream synced with user's default setting
+  useEffect(() => {
+    setKeepWarmMicStream(playbackDefaults.autoApproveMic);
+  }, [playbackDefaults.autoApproveMic]);
+
+  // Preload YouTube IFrame API & detect already-granted browser mic permission on boot
+  useEffect(() => {
+    preloadYouTubeIframeApi();
+    void checkMicrophonePermission().then((state) => {
+      if (state === 'granted') {
+        setMicVerified(true);
+        setPlaybackDefaults((prev) => (prev.micApproved ? prev : { ...prev, micApproved: true }));
+      }
+    });
+  }, []);
 
   const handleSaveLyricDelay = useCallback((songId: string, delaySec: number) => {
     setLyricDelays((prev) => ({ ...prev, [songId]: delaySec }));
@@ -200,6 +221,7 @@ export function App() {
 
   const handleMicVerified = useCallback(() => {
     setMicVerified(true);
+    setPlaybackDefaults((prev) => (prev.micApproved ? prev : { ...prev, micApproved: true }));
   }, []);
 
   const handleSelectMicDevice = useCallback((deviceId: string | undefined) => {
@@ -309,6 +331,7 @@ export function App() {
           config={activeSession}
           initialLyricDelay={lyricDelays[activeSession.song.id] ?? 0}
           onSaveLyricDelay={handleSaveLyricDelay}
+          onMicApproved={handleMicVerified}
           onExit={handleGoHome}
           onFinish={handleFinishSession}
         />
@@ -332,6 +355,7 @@ export function App() {
           micVerified={micVerified}
           rankingCount={ranking.length}
           onUpdateDefaults={setPlaybackDefaults}
+          onMicApproved={handleMicVerified}
           onOpenMicTest={() => setMicTestOpen(true)}
           onOpenRanking={() => setRankingOpen(true)}
           onOpenImport={() => setImportOpen(true)}

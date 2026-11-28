@@ -1,10 +1,116 @@
 import { PitchReading } from '../types/karaoke';
-import { freqToMidi } from '../utils/musicTheory';
+import { freqToMidi, getSharedAudioContext } from '../utils/musicTheory';
 
 const MIN_VOICE_HZ = 75;   // ~D2
 const MAX_VOICE_HZ = 1050; // ~C6
 const YIN_THRESHOLD = 0.16;
 const RMS_NOISE_GATE = 0.015;
+
+// Session-level warm MediaStream cache so mobile/iOS PWA does not re-prompt on every song!
+let cachedMicStream: MediaStream | null = null;
+let cachedMicDeviceId: string | undefined = undefined;
+let keepWarmMicStream = true;
+
+function hasLiveAudioTrack(stream: MediaStream | null): boolean {
+  if (!stream) return false;
+  return stream.getAudioTracks().some((t) => t.readyState === 'live');
+}
+
+export function setKeepWarmMicStream(enabled: boolean): void {
+  keepWarmMicStream = enabled;
+  if (!enabled && cachedMicStream) {
+    cachedMicStream.getTracks().forEach((t) => t.stop());
+    cachedMicStream = null;
+    cachedMicDeviceId = undefined;
+  }
+}
+
+export function releaseWarmMicStream(): void {
+  if (cachedMicStream) {
+    cachedMicStream.getTracks().forEach((t) => t.stop());
+    cachedMicStream = null;
+    cachedMicDeviceId = undefined;
+  }
+}
+
+export async function checkMicrophonePermission(): Promise<'granted' | 'prompt' | 'denied' | 'unknown'> {
+  try {
+    if (hasLiveAudioTrack(cachedMicStream)) return 'granted';
+    if (!navigator.permissions || !navigator.permissions.query) return 'unknown';
+    const status = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+    if (status.state === 'granted' || status.state === 'prompt' || status.state === 'denied') {
+      return status.state;
+    }
+    return 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+async function acquireMicStream(deviceId?: string): Promise<MediaStream> {
+  if (
+    keepWarmMicStream &&
+    hasLiveAudioTrack(cachedMicStream) &&
+    cachedMicDeviceId === deviceId
+  ) {
+    cachedMicStream!.getAudioTracks().forEach((t) => {
+      t.enabled = true;
+    });
+    return cachedMicStream!;
+  }
+
+  if (cachedMicStream && cachedMicDeviceId !== deviceId) {
+    releaseWarmMicStream();
+  }
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error(
+      'Seu navegador não suporta captura de microfone (ou exige conexão HTTPS).',
+    );
+  }
+
+  const audioConstraints: MediaTrackConstraints = {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: false,
+    ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+  };
+
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: audioConstraints,
+      video: false,
+    });
+  } catch {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: deviceId ? { deviceId: { ideal: deviceId } } : true,
+      video: false,
+    });
+  }
+
+  if (keepWarmMicStream) {
+    cachedMicStream = stream;
+    cachedMicDeviceId = deviceId;
+  }
+  return stream;
+}
+
+/**
+ * Authorizes microphone access once (e.g., from Audio Settings) and keeps the
+ * session warm (muted while idle) so starting any song never asks again!
+ */
+export async function preApproveMicrophone(deviceId?: string): Promise<boolean> {
+  const stream = await acquireMicStream(deviceId);
+  if (keepWarmMicStream) {
+    stream.getAudioTracks().forEach((t) => {
+      t.enabled = false;
+    });
+  } else {
+    stream.getTracks().forEach((t) => t.stop());
+  }
+  return true;
+}
 
 export async function listAudioInputDevices(): Promise<MediaDeviceInfo[]> {
   if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
@@ -30,36 +136,20 @@ export class MicrophonePitchDetector {
       this.stop();
     }
 
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      throw new Error(
-        'Seu navegador não suporta captura de microfone (ou exige conexão HTTPS).',
-      );
+    this.stream = await acquireMicStream(deviceId);
+    this.stream.getAudioTracks().forEach((t) => {
+      t.enabled = true;
+    });
+
+    const shared = getSharedAudioContext();
+    if (shared) {
+      this.audioCtx = shared;
+    } else {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      this.audioCtx = new AudioCtx();
     }
-
-    const audioConstraints: MediaTrackConstraints = {
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: false,
-      ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
-    };
-
-    try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: audioConstraints,
-        video: false,
-      });
-    } catch {
-      // Fallback with simpler constraints if the browser or specific device rejects strict flags
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: deviceId ? { deviceId: { ideal: deviceId } } : true,
-        video: false,
-      });
-    }
-
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    this.audioCtx = new AudioCtx();
     if (this.audioCtx.state === 'suspended') {
       await this.audioCtx.resume();
     }
@@ -106,14 +196,19 @@ export class MicrophonePitchDetector {
     }
 
     if (this.stream) {
-      this.stream.getTracks().forEach((track) => track.stop());
+      if (keepWarmMicStream && this.stream === cachedMicStream) {
+        // Pause track instead of killing the permission session on mobile/PWA!
+        this.stream.getAudioTracks().forEach((track) => {
+          track.enabled = false;
+        });
+      } else {
+        this.stream.getTracks().forEach((track) => track.stop());
+      }
       this.stream = null;
     }
 
-    if (this.audioCtx) {
-      void this.audioCtx.close();
-      this.audioCtx = null;
-    }
+    // Do NOT close the shared unlocked AudioContext
+    this.audioCtx = null;
     this.analyser = null;
   }
 
