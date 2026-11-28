@@ -6,7 +6,11 @@
   "scripts": {
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host"
+    "preview": "vite preview --host",
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=18"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

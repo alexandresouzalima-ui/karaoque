@@ -115,6 +115,8 @@ async function searchLrcLib(query: string): Promise<LrcLibRecord[]> {
   }
 }
 
+const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '');
+
 /**
  * Used strictly for studio duration metadata and album cover artwork — NEVER for 30s audio previews!
  */
@@ -123,11 +125,12 @@ async function searchMetadataOnly(query: string): Promise<ItunesArtworkTrack[]> 
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 3500);
     const res = await fetch(
-      `/api/itunes/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=8&country=BR`,
+      `${API_BASE}/api/itunes/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=8&country=BR`,
       { signal: controller.signal },
     );
     window.clearTimeout(timer);
-    if (!res.ok) return [];
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!res.ok || !contentType.includes('application/json')) return [];
     const json = (await res.json()) as { results?: ItunesArtworkTrack[] };
     return Array.isArray(json.results) ? json.results : [];
   } catch {
@@ -148,11 +151,12 @@ async function searchStudioPlaybacks(
       artist,
       ...(refDurationSec ? { duration: String(Math.round(refDurationSec)) } : {}),
     });
-    const res = await fetch(`/api/playback-search?${params.toString()}`, {
+    const res = await fetch(`${API_BASE}/api/playback-search?${params.toString()}`, {
       signal: controller.signal,
     });
     window.clearTimeout(timer);
-    if (!res.ok) return [];
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!res.ok || !contentType.includes('application/json')) return [];
     const json = (await res.json()) as { candidates?: PlaybackCandidate[] };
     return Array.isArray(json.candidates) ? json.candidates : [];
   } catch {
@@ -754,7 +758,47 @@ export async function loadSongFromTop200Item(item: TopKaraokeItem): Promise<Song
     searchStudioPlaybacks(item.title, shortArtist),
   ]);
 
-  if (playbacks.length === 0) return null;
+  if (playbacks.length === 0) {
+    // Fallback for static-only hosting (without /api/playback-search): check full-length Audius audio
+    const audiusResult = await searchAudiusFullTracks(query);
+    const matchedAudius = audiusResult.tracks.find(
+      (t) =>
+        t.duration >= 65 &&
+        similarityScore(item.title, t.title) >= 0.65 &&
+        !/\b(remix|slowed|sped up|nightcore|8d)\b/i.test(t.title),
+    );
+    if (!matchedAudius) return null;
+
+    const rankedLrc = rankLrcRecords(lrcRecords, matchedAudius.duration, item.title, shortArtist);
+    const verifiedRanked = rankedLrc.filter((r) => r.score >= 0);
+    const bestLrc = verifiedRanked[0] ?? rankedLrc[0];
+    const lyricCandidates = buildDistinctLyricCandidates(
+      verifiedRanked.length > 0 ? verifiedRanked : rankedLrc,
+    );
+
+    const entry: OnlineCatalogEntry = {
+      id: item.id,
+      title: item.title,
+      artist: item.artist,
+      genre: item.genre,
+      duration: Math.max(65, Math.round(matchedAudius.duration)),
+      syncedLyrics: bestLrc?.rec.syncedLyrics ?? null,
+      plainLyrics: bestLrc?.rec.plainLyrics ?? null,
+      hasSyncedLyrics: Boolean(bestLrc?.rec.syncedLyrics),
+      firstLyricSec: bestLrc ? Math.round(bestLrc.firstSec) : undefined,
+      audioUrl: `${audiusResult.host}/v1/tracks/${matchedAudius.id}/stream?app_name=KaraOque`,
+      audioMode: 'full',
+      coverUrl: matchedAudius.artwork?.['480x480'] ?? matchedAudius.artwork?.['150x150'],
+      lyricCandidates,
+    };
+
+    return onlineEntryToSong(entry, {
+      id: item.id,
+      bpm: item.bpm,
+      baseKeyIndex: item.baseKeyIndex,
+      mode: item.mode,
+    });
+  }
 
   const matchedMeta = metadataTracks.find(
     (mt) => similarityScore(item.title, mt.trackName) >= 0.5,

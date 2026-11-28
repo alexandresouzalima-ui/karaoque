@@ -141,7 +141,7 @@ export function SongGallery({
           onSelectSong(loaded);
         } else {
           setOnlineError(
-            `Não encontramos a letra completa sincronizada de "${item.title}" no LRCLIB agora. Tente outra faixa ou importe seu MP3.`,
+            `Não foi possível carregar o playback de estúdio para "${item.title}" neste servidor agora. Tente outra música, use as faixas Demo ou importe seu MP3.`,
           );
         }
       } catch {

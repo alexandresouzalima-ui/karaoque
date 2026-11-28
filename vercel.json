@@ -1,0 +1,19 @@
+{
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/api/itunes/search",
+      "destination": "/api/itunes"
+    },
+    {
+      "source": "/api/playback-search",
+      "destination": "/api/playback-search"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

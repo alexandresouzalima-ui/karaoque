@@ -470,7 +470,7 @@ export function SongSetupModal({
                   ))
                 ) : (
                   <p className="lyrics-empty">
-                    Esta música não possui letra sincronizada — siga as barras de pitch na tela!
+                    Esta música não possui letra sincronizada — cante acompanhando o playback e os 5 jurados!
                   </p>
                 )}
               </div>
