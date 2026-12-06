@@ -311,8 +311,19 @@ async function evaluateAndProposeFix(reports, issueNumber) {
           };
 
     if (usePb.videoId) {
+      const delaySpread =
+        suggestedDelays.length >= 2
+          ? Math.max(...suggestedDelays) - Math.min(...suggestedDelays)
+          : 999;
+      const autoMergeEligible =
+        suggestedDelays.length >= 2 && delaySpread <= 1.5 && Math.abs(medianDelay) <= 15;
+
       return {
         canPropose: true,
+        autoMergeEligible,
+        autoMergeReason: autoMergeEligible
+          ? `Consenso de ${suggestedDelays.length} relatos com atraso consistente (${medianDelay > 0 ? '+' : ''}${medianDelay}s)`
+          : 'Atraso sugerido por apenas 1 relato ou com variação — requer revisão rápida no PR',
         strategy: 'delay_calibration',
         songKey,
         songTitle,
@@ -352,8 +363,21 @@ async function evaluateAndProposeFix(reports, issueNumber) {
   );
 
   if (bestAlternative) {
+    const roundedDiff =
+      bestAlternative.durDiff !== null ? Math.round(bestAlternative.durDiff) : null;
+    const autoMergeEligible =
+      bestAlternative.lrc.quality.isReliable &&
+      bestAlternative.lrc.quality.outOfOrderCount === 0 &&
+      !bestAlternative.liveMismatch &&
+      roundedDiff !== null &&
+      roundedDiff <= 3;
+
     return {
       canPropose: true,
+      autoMergeEligible,
+      autoMergeReason: autoMergeEligible
+        ? `Alta confiança: duração idêntica (Δ${roundedDiff}s), zero versos fora de ordem e paridade estúdio/ao vivo`
+        : `Diferença de duração (Δ${roundedDiff ?? '?'}s) — requer revisão rápida no PR`,
       strategy: 'better_pair',
       songKey,
       songTitle,
@@ -368,12 +392,12 @@ async function evaluateAndProposeFix(reports, issueNumber) {
         preferredLrcId: bestAlternative.lrc.rec.id,
         lyricDelaySec: 0,
         verified: true,
-        note: `Novo pareamento automático (Δ${bestAlternative.durDiff !== null ? Math.round(bestAlternative.durDiff) : '?'}s) via Issue #${issueNumber}`,
+        note: `Novo pareamento automático (Δ${roundedDiff ?? '?'}s) via Issue #${issueNumber}`,
         issueNumber,
         updatedAt: new Date().toISOString(),
       },
       diagnostics: {
-        durDiff: bestAlternative.durDiff !== null ? Math.round(bestAlternative.durDiff) : null,
+        durDiff: roundedDiff,
         lrcAlbum: bestAlternative.lrc.rec.albumName || bestAlternative.lrc.rec.trackName,
         lrcDuration: bestAlternative.lrc.rec.duration ? Math.round(bestAlternative.lrc.rec.duration) : null,
         alternativesCount: scoredPairs.length,
@@ -565,20 +589,20 @@ async function main() {
 
   const botComment = [
     BOT_MARKER,
-    `### 🤖 Ajuste Automático Proposto para **${proposal.songTitle}** (${proposal.songArtist})`,
+    `### 🤖 Ajuste Automático para **${proposal.songTitle}** (${proposal.songArtist})`,
     '',
-    `Analisei ${proposal.diagnostics.reportsCount} relato(s) desta música e abri um **Pull Request** com o novo override verificado em \`src/data/songSyncOverrides.json\`:`,
+    `Analisei ${proposal.diagnostics.reportsCount} relato(s) desta música e gerei o novo override verificado em \`src/data/songSyncOverrides.json\`:`,
     '',
     `- **Playback:** [${proposal.override.playbackTitle}](https://www.youtube.com/watch?v=${proposal.override.youtubeVideoId}) (${formatSec(proposal.override.playbackDurationSec)})`,
     `- **Letra LRCLIB:** \`${proposal.override.preferredLrcId ?? 'padrão'}\``,
     `- **Atraso calibrado:** \`${proposal.override.lyricDelaySec ?? 0}s\``,
-    '',
-    '👉 Revise o PR gerado e clique em **Merge** para publicar a correção automaticamente na Vercel e fechar esta Issue!',
+    `- **Critério de auto-merge:** ${proposal.autoMergeReason}`,
   ].join('\n');
   await fs.writeFile(commentBodyPath, botComment, 'utf8');
 
   await writeGithubOutputs({
     changed: 'true',
+    auto_merge: proposal.autoMergeEligible ? 'true' : 'false',
     has_comment: 'true',
     branch_name: `auto-sync/issue-${issueNumber}`,
     pr_title: prTitle,

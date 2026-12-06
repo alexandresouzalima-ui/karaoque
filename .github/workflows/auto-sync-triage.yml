@@ -66,7 +66,7 @@ jobs:
         if: steps.triage.outputs.changed == 'true'
         run: npm run build
 
-      - name: Create or update Pull Request
+      - name: Create, update, or auto-merge Pull Request
         if: steps.triage.outputs.changed == 'true'
         id: pr
         env:
@@ -75,6 +75,7 @@ jobs:
           PR_TITLE: ${{ steps.triage.outputs.pr_title }}
           PR_BODY_PATH: ${{ steps.triage.outputs.pr_body_path }}
           ISSUE_NUMBER: ${{ steps.target.outputs.issue_number }}
+          AUTO_MERGE: ${{ steps.triage.outputs.auto_merge }}
         run: |
           git config user.name "karaoque-sync-bot[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -83,6 +84,7 @@ jobs:
           git add src/data/songSyncOverrides.json
           if git diff --cached --quiet; then
             echo "pr_url=" >> "$GITHUB_OUTPUT"
+            echo "auto_merged=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -98,6 +100,16 @@ jobs:
           fi
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
 
+          if [ "$AUTO_MERGE" = "true" ]; then
+            if gh pr merge "$PR_URL" --squash --delete-branch; then
+              echo "auto_merged=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "auto_merged=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "auto_merged=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Comment triage result on Issue
         if: steps.triage.outputs.has_comment == 'true'
         env:
@@ -105,8 +117,11 @@ jobs:
           ISSUE_NUMBER: ${{ steps.target.outputs.issue_number }}
           COMMENT_BODY_PATH: ${{ steps.triage.outputs.comment_body_path }}
           PR_URL: ${{ steps.pr.outputs.pr_url }}
+          AUTO_MERGED: ${{ steps.pr.outputs.auto_merged }}
         run: |
-          if [ -n "$PR_URL" ]; then
-            printf "\n\n🔗 **Pull Request aberto:** %s\n" "$PR_URL" >> "$COMMENT_BODY_PATH"
+          if [ "$AUTO_MERGED" = "true" ] && [ -n "$PR_URL" ]; then
+            printf "\n\n✅ **Auto-merge concluído na \`main\`:** %s\nA Vercel publicará automaticamente em ~1 minuto e o sino 🔔 avisará o usuário!\n" "$PR_URL" >> "$COMMENT_BODY_PATH"
+          elif [ -n "$PR_URL" ]; then
+            printf "\n\n🔗 **Pull Request aguardando sua aprovação:** %s\nRevise o link acima e clique em **Merge** para publicar na Vercel.\n" "$PR_URL" >> "$COMMENT_BODY_PATH"
           fi
           gh issue comment "$ISSUE_NUMBER" --body-file "$COMMENT_BODY_PATH"
