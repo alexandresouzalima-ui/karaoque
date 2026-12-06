@@ -35,6 +35,8 @@ import {
   unlockAudioContext,
 } from '../utils/musicTheory';
 import { TheVoiceStage } from './TheVoiceStage';
+import { SyncReportModal } from './SyncReportModal';
+import { rebuildSongForPlayback } from '../services/musicDatabase';
 
 interface KaraokeStageProps {
   config: SessionConfig;
@@ -68,20 +70,29 @@ export function KaraokeStage({
   onExit,
   onFinish,
 }: KaraokeStageProps) {
-  const { song, semitoneShift } = config;
+  const { song: initialSong, semitoneShift } = config;
   const playbackList = useMemo(() => {
-    const cands = song.playbackCandidates ?? [];
-    const initialId = config.selectedYoutubeVideoId ?? song.youtubeVideoId;
+    const cands = initialSong.playbackCandidates ?? [];
+    const initialId = config.selectedYoutubeVideoId ?? initialSong.youtubeVideoId;
     if (!initialId) return [];
     const ordered = cands.filter((c) => c.videoId === initialId);
     const rest = cands.filter((c) => c.videoId !== initialId);
     if (ordered.length > 0) return [...ordered, ...rest];
-    return [{ videoId: initialId, title: song.title, author: song.artist, seconds: song.duration }, ...rest];
-  }, [config.selectedYoutubeVideoId, song]);
+    return [
+      { videoId: initialId, title: initialSong.title, author: initialSong.artist, seconds: initialSong.duration },
+      ...rest,
+    ];
+  }, [config.selectedYoutubeVideoId, initialSong]);
 
   const usesYouTubePlayback = playbackList.length > 0;
   const [playbackIdx, setPlaybackIdx] = useState(0);
   const activePlayback = playbackList[playbackIdx] ?? null;
+
+  // Automatically re-pair lyrics & melody bars whenever the user switches playback version!
+  const song = useMemo(() => {
+    if (!activePlayback || playbackIdx === 0) return initialSong;
+    return rebuildSongForPlayback(initialSong, activePlayback);
+  }, [activePlayback, initialSong, playbackIdx]);
 
   const initialCountdown = config.countdownSeconds ?? 3;
   const [countdown, setCountdown] = useState<number | null>(initialCountdown);
@@ -97,6 +108,7 @@ export function KaraokeStage({
 
   const [lyricDelaySec, setLyricDelaySec] = useState(initialLyricDelay);
   const [versePickerOpen, setVersePickerOpen] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
   const lyricDelayRef = useRef(initialLyricDelay);
 
   const [uiAudioTime, setUiAudioTime] = useState(0);
@@ -217,8 +229,24 @@ export function KaraokeStage({
   const handleSwitchPlayback = useCallback(() => {
     if (playbackList.length <= 1) return;
     setPlaybackError(null);
+    // Reset manual lyric delay when switching to a different video so old offset doesn't desync it
+    lyricDelayRef.current = 0;
+    setLyricDelaySec(0);
     setPlaybackIdx((idx) => (idx + 1) % playbackList.length);
   }, [playbackList.length]);
+
+  const handleOpenSyncReport = useCallback(() => {
+    // Pause playback smoothly so the user can fill out the sync report calmly
+    if (!isPaused && countdown === null) {
+      if (usesYouTubePlayback) {
+        ytPlayerRef.current?.pause();
+      } else {
+        playerRef.current?.pause();
+      }
+      setIsPaused(true);
+    }
+    setReportModalOpen(true);
+  }, [countdown, isPaused, usesYouTubePlayback]);
 
   const initMicAndEngine = useCallback(async () => {
     setMicError(null);
@@ -586,11 +614,14 @@ export function KaraokeStage({
   const uiLyricTime = uiAudioTime - lyricDelaySec;
 
   const { activeLine, nextLine, secondsUntilNext } = useMemo(() => {
+    // Pick the LATEST chronological line whose start <= uiLyricTime + 0.06
+    // so rapid consecutive verses NEVER stick on an earlier overlapping line!
     let activeIdx = -1;
     for (let i = 0; i < song.lyrics.length; i++) {
-      if (uiLyricTime >= song.lyrics[i].start - 0.12 && uiLyricTime <= song.lyrics[i].end + 0.12) {
+      const line = song.lyrics[i];
+      if (line.start > uiLyricTime + 0.06) break;
+      if (uiLyricTime <= line.end + 0.14) {
         activeIdx = i;
-        break;
       }
     }
     if (activeIdx !== -1) {
@@ -1012,6 +1043,16 @@ export function KaraokeStage({
                 {lyricDelaySec > 0 ? `+${lyricDelaySec.toFixed(1)}s` : `${lyricDelaySec.toFixed(1)}s`} ✕
               </button>
             )}
+
+            <button
+              type="button"
+              className="sync-btn sync-btn-alert"
+              onClick={handleOpenSyncReport}
+              title="Informar que esta música está fora de sincronia ou com letra fora de ordem"
+            >
+              <AlertTriangle size={13} />
+              <span>Alertar</span>
+            </button>
           </div>
         </div>
 
@@ -1071,6 +1112,16 @@ export function KaraokeStage({
           </div>
         </div>
       </div>
+
+      {reportModalOpen && (
+        <SyncReportModal
+          song={song}
+          activePlayback={activePlayback}
+          currentLyricDelaySec={lyricDelaySec}
+          currentPlaybackSec={uiAudioTime}
+          onClose={() => setReportModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

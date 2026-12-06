@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   Play,
@@ -11,8 +11,10 @@ import {
   FileText,
   Headphones,
   Clock,
+  AlertTriangle,
+  ShieldCheck,
 } from 'lucide-react';
-import { PlaybackDefaults, SessionConfig, Song } from '../types/karaoke';
+import { PlaybackDefaults, SessionConfig, Song, SyncConfidence } from '../types/karaoke';
 import {
   formatDuration,
   formatKeyName,
@@ -22,6 +24,8 @@ import {
   unlockAudioContext,
 } from '../utils/musicTheory';
 import { MicrophonePitchDetector } from '../audio/pitchDetector';
+import { rebuildSongForPlayback } from '../services/musicDatabase';
+import { SyncReportModal } from './SyncReportModal';
 
 interface SongSetupModalProps {
   song: Song;
@@ -62,6 +66,27 @@ export function SongSetupModal({
   );
   const [selectedVideoId, setSelectedVideoId] = useState<string | undefined>(song.youtubeVideoId);
   const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+
+  const selectedPlaybackCandidate = useMemo(() => {
+    if (!selectedVideoId || !song.playbackCandidates) return null;
+    return song.playbackCandidates.find((c) => c.videoId === selectedVideoId) ?? null;
+  }, [selectedVideoId, song.playbackCandidates]);
+
+  // Automatically re-pair lyrics & melody when the user selects a different playback version
+  const effectiveSong = useMemo(() => {
+    if (!selectedPlaybackCandidate || selectedVideoId === song.youtubeVideoId) return song;
+    return rebuildSongForPlayback(song, selectedPlaybackCandidate);
+  }, [selectedPlaybackCandidate, selectedVideoId, song]);
+
+  const syncBadgeInfo = useMemo(() => {
+    const conf: SyncConfidence | undefined = effectiveSong.syncConfidence;
+    if (conf === 'verified') return { label: 'Sincronia Verificada ✓', cls: 'sync-badge-verified' };
+    if (conf === 'high') return { label: 'Alta Sincronia', cls: 'sync-badge-high' };
+    if (conf === 'medium') return { label: 'Sincronia Boa', cls: 'sync-badge-medium' };
+    if (effectiveSong.source === 'online') return { label: 'Conferir Sincronia', cls: 'sync-badge-low' };
+    return null;
+  }, [effectiveSong.source, effectiveSong.syncConfidence]);
 
   // Quick microphone test state
   const [micTesting, setMicTesting] = useState(false);
@@ -144,7 +169,7 @@ export function SongSetupModal({
     unlockAudioContext();
     stopMicTest();
     onStart({
-      song,
+      song: effectiveSong,
       semitoneShift,
       vocalGuide,
       backingVolume,
@@ -301,6 +326,8 @@ export function SongSetupModal({
                         <strong className="playback-cand-title">{cand.title}</strong>
                         <span className="playback-cand-meta">
                           {cand.author} • {formatDuration(cand.seconds)}
+                          {cand.isOfficial ? ' • Oficial' : ''}
+                          {cand.isLive ? ' • Ao vivo' : ''}
                         </span>
                       </button>
                     ))}
@@ -404,12 +431,28 @@ export function SongSetupModal({
               <div className="panel-header">
                 <span className="panel-title">
                   <FileText size={17} />
-                  Letra & Melodia ({song.lyrics.length} versos)
+                  Letra & Melodia ({effectiveSong.lyrics.length} versos)
                 </span>
-                <span className="mono-chip">{song.notes.length} notas</span>
+                <div className="panel-header-actions">
+                  {syncBadgeInfo && (
+                    <span className={`sync-conf-badge ${syncBadgeInfo.cls}`}>
+                      <ShieldCheck size={12} />
+                      <span>{syncBadgeInfo.label}</span>
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="sync-btn sync-btn-alert"
+                    onClick={() => setReportModalOpen(true)}
+                    title="Avisar a equipe se a letra estiver fora de ordem ou fora de sincronia"
+                  >
+                    <AlertTriangle size={12} />
+                    <span>Alertar</span>
+                  </button>
+                </div>
               </div>
 
-              {song.lyrics.length > 0 && onChangeLyricDelay && (
+              {effectiveSong.lyrics.length > 0 && onChangeLyricDelay && (
                 <div className="intro-sync-editor">
                   <span className="intro-sync-title">
                     <Clock size={14} />
@@ -428,11 +471,11 @@ export function SongSetupModal({
                       step={0.5}
                       min={0}
                       max={300}
-                      value={Math.max(0, Math.round((song.lyrics[0].start + lyricDelaySec) * 10) / 10)}
+                      value={Math.max(0, Math.round((effectiveSong.lyrics[0].start + lyricDelaySec) * 10) / 10)}
                       onChange={(e) => {
                         const target = Number(e.target.value);
                         if (!Number.isNaN(target)) {
-                          onChangeLyricDelay(Math.round((target - song.lyrics[0].start) * 10) / 10);
+                          onChangeLyricDelay(Math.round((target - effectiveSong.lyrics[0].start) * 10) / 10);
                         }
                       }}
                       className="intro-sec-input"
@@ -461,8 +504,8 @@ export function SongSetupModal({
               )}
 
               <div className="lyrics-preview-list">
-                {song.lyrics.length > 0 ? (
-                  song.lyrics.map((line, idx) => (
+                {effectiveSong.lyrics.length > 0 ? (
+                  effectiveSong.lyrics.map((line, idx) => (
                     <div key={idx} className="lyrics-preview-item">
                       <span className="lyrics-time">
                         {formatDuration(Math.max(0, line.start + lyricDelaySec))}
@@ -472,7 +515,7 @@ export function SongSetupModal({
                   ))
                 ) : (
                   <p className="lyrics-empty">
-                    Esta música não possui letra sincronizada — cante acompanhando o playback e os 5 jurados!
+                    Esta música não possui letra sincronizada confiável — cante acompanhando o playback e os 5 jurados, ou clique em Alertar para nossa equipe adicionar!
                   </p>
                 )}
               </div>
@@ -490,6 +533,15 @@ export function SongSetupModal({
           </button>
         </div>
       </div>
+
+      {reportModalOpen && (
+        <SyncReportModal
+          song={effectiveSong}
+          activePlayback={selectedPlaybackCandidate}
+          currentLyricDelaySec={lyricDelaySec}
+          onClose={() => setReportModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

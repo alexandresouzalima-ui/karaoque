@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { searchStudioPlaybackCandidates } from './server/playbackSearch.mjs';
+import { submitSyncReport } from './server/syncReport.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, 'dist');
@@ -47,6 +48,32 @@ const server = http.createServer(async (req, res) => {
       }
       const candidates = await searchStudioPlaybackCandidates(title, artist, refDuration);
       sendJson(res, 200, { candidates });
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/sync-report') {
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type',
+        });
+        res.end();
+        return;
+      }
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { ok: false, error: 'Use POST.' });
+        return;
+      }
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const raw = Buffer.concat(chunks).toString('utf8').trim();
+      const payload = raw ? JSON.parse(raw) : {};
+      const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown')
+        .split(',')[0]
+        .trim();
+      const result = await submitSyncReport(payload, { clientIp });
+      sendJson(res, result.status, result.body);
       return;
     }
 

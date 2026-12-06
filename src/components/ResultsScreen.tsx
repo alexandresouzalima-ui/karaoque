@@ -10,11 +10,13 @@ import {
   X,
   Shuffle,
   CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react';
 import { RankingEntry, SongResult } from '../types/karaoke';
 import { getScoreRank } from '../audio/scoringEngine';
 import { getMemesForScore } from '../data/scoreMemes';
 import { formatKeyName, formatSemitoneShift } from '../utils/musicTheory';
+import { SyncReportModal } from './SyncReportModal';
 
 interface ResultsScreenProps {
   result: SongResult;
@@ -53,6 +55,7 @@ export function ResultsScreen({
   );
   const [savedEntryId, setSavedEntryId] = useState<string | null>(null);
   const [rankingScope, setRankingScope] = useState<'song' | 'all'>('song');
+  const [reportModalOpen, setReportModalOpen] = useState(false);
 
   useEffect(() => {
     let raf = 0;
@@ -392,8 +395,29 @@ export function ResultsScreen({
               <span>Voltar à Galeria</span>
             </button>
           </div>
+
+          <div className="results-report-row">
+            <button
+              type="button"
+              className="btn-report-link"
+              onClick={() => setReportModalOpen(true)}
+            >
+              <AlertTriangle size={14} />
+              <span>A letra estava fora de sincronia ou fora de ordem? Avise a equipe</span>
+            </button>
+          </div>
         </div>
       </div>
+
+      {reportModalOpen && (
+        <SyncReportModal
+          song={song}
+          activePlayback={
+            song.playbackCandidates?.find((c) => c.videoId === song.youtubeVideoId) ?? null
+          }
+          onClose={() => setReportModalOpen(false)}
+        />
+      )}
     </main>
   );
 }

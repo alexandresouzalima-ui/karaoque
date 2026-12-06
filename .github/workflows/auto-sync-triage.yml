@@ -1,0 +1,112 @@
+name: Auto Sync Triage & PR
+
+on:
+  issues:
+    types: [opened, labeled]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: 'Número da Issue sync-report para analisar'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: auto-sync-${{ github.event.issue.number || inputs.issue_number }}
+  cancel-in-progress: true
+
+jobs:
+  triage-sync-report:
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'sync-report')) ||
+      (github.event_name == 'issue_comment' && contains(github.event.issue.labels.*.name, 'sync-report') && !contains(github.event.comment.body, '<!-- karaoque-auto-sync-bot -->') && github.event.comment.user.type != 'Bot')
+
+    steps:
+      - name: Resolve Issue Number
+        id: target
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "issue_number=${{ inputs.issue_number }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "issue_number=${{ github.event.issue.number }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Analyze sync report and propose override
+        id: triage
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ steps.target.outputs.issue_number }}
+        run: node scripts/autoFixSyncReport.mjs
+
+      - name: Validate TypeScript & Vite build
+        if: steps.triage.outputs.changed == 'true'
+        run: npm run build
+
+      - name: Create or update Pull Request
+        if: steps.triage.outputs.changed == 'true'
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ steps.triage.outputs.branch_name }}
+          PR_TITLE: ${{ steps.triage.outputs.pr_title }}
+          PR_BODY_PATH: ${{ steps.triage.outputs.pr_body_path }}
+          ISSUE_NUMBER: ${{ steps.target.outputs.issue_number }}
+        run: |
+          git config user.name "karaoque-sync-bot[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$BRANCH"
+          git add src/data/songSyncOverrides.json
+          if git diff --cached --quiet; then
+            echo "pr_url=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          git commit -m "fix(sync): override automático para issue #${ISSUE_NUMBER}"
+          git push --force origin "$BRANCH"
+
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$PR_TITLE" --body-file "$PR_BODY_PATH"
+            PR_URL=$(gh pr view "$EXISTING_PR" --json url --jq '.url')
+          else
+            PR_URL=$(gh pr create --base main --head "$BRANCH" --title "$PR_TITLE" --body-file "$PR_BODY_PATH")
+          fi
+          echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Comment triage result on Issue
+        if: steps.triage.outputs.has_comment == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ steps.target.outputs.issue_number }}
+          COMMENT_BODY_PATH: ${{ steps.triage.outputs.comment_body_path }}
+          PR_URL: ${{ steps.pr.outputs.pr_url }}
+        run: |
+          if [ -n "$PR_URL" ]; then
+            printf "\n\n🔗 **Pull Request aberto:** %s\n" "$PR_URL" >> "$COMMENT_BODY_PATH"
+          fi
+          gh issue comment "$ISSUE_NUMBER" --body-file "$COMMENT_BODY_PATH"

@@ -1,4 +1,6 @@
 import { Upload, Mic, CheckCircle2, Trophy, SlidersHorizontal } from 'lucide-react';
+import { ReportedSongWatch, SyncFixNotification } from '../types/karaoke';
+import { SyncNotificationsBell } from './SyncNotificationsBell';
 
 interface HeaderProps {
   onGoHome: () => void;
@@ -10,6 +12,13 @@ interface HeaderProps {
   rankingCount: number;
   micVerified: boolean;
   showImportButton: boolean;
+  syncNotifications: SyncFixNotification[];
+  pendingSyncReports: ReportedSongWatch[];
+  loadingNotificationId: string | null;
+  onDismissSyncNotification: (id: string) => void;
+  onDismissAllSyncNotifications: () => void;
+  onRemovePendingReport: (songKey: string) => void;
+  onSingFixedSong: (notif: SyncFixNotification) => void;
 }
 
 export function Header({
@@ -22,6 +31,13 @@ export function Header({
   rankingCount,
   micVerified,
   showImportButton,
+  syncNotifications,
+  pendingSyncReports,
+  loadingNotificationId,
+  onDismissSyncNotification,
+  onDismissAllSyncNotifications,
+  onRemovePendingReport,
+  onSingFixedSong,
 }: HeaderProps) {
   return (
     <header className="app-header">
@@ -74,6 +90,16 @@ export function Header({
               <span>Importar MP3 + LRC</span>
             </button>
           )}
+
+          <SyncNotificationsBell
+            notifications={syncNotifications}
+            pendingReports={pendingSyncReports}
+            loadingNotificationId={loadingNotificationId}
+            onDismissNotification={onDismissSyncNotification}
+            onDismissAll={onDismissAllSyncNotifications}
+            onRemovePendingReport={onRemovePendingReport}
+            onSingFixedSong={onSingFixedSong}
+          />
         </div>
       </div>
     </header>

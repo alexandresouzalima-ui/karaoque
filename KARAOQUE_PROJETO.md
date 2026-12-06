@@ -71,7 +71,10 @@ npx vercel deploy --prod --yes
   - `mpbForroPop.ts`
 
 ### Backend / Serverless & PWA
-- `server/playbackSearch.mjs` — Busca e ranqueamento de playbacks oficiais de estúdio via `yt-search` (prioriza canal oficial/Topic sem vinhetas e penaliza piano solo/MIDI/ao vivo).
+- `server/playbackSearch.mjs` — Busca dupla paralela e ranqueamento rigoroso de playbacks oficiais de estúdio via `yt-search` (prioriza canal oficial/Topic/gravadoras sem vinhetas, rejeita medleys/pot-pourris/tutoriais/MIDI/slowed e penaliza ao vivo, troca de tom e covers solo).
+- `server/syncReport.mjs` & `api/sync-report.js` — Endpoint Serverless (`POST /api/sync-report`) que recebe alertas de usuários sobre músicas fora de sincronia ou com letra fora de ordem e cria/agrupa automaticamente GitHub Issues com a label `sync-report` em `alexandresouzalima-ui/karaoque` (requer env `GITHUB_TOKEN` configurada na Vercel).
+- `src/data/songSyncOverrides.ts` & `src/data/songSyncOverrides.json` — Registro de ajustes definitivos verificados por música (`youtubeVideoId`, `preferredLrcId`, `customSyncedLyrics`, `lyricDelaySec`, `verified`), aplicado automaticamente no carregamento das músicas.
+- `scripts/autoFixSyncReport.mjs` & `.github/workflows/auto-sync-triage.yml` — GitHub Action automática disparada sempre que uma Issue `sync-report` é aberta/comentada: analisa os relatos, busca um par playback × letra melhor (ou calibra o atraso sugerido), valida o build e abre um Pull Request pronto para merge em 1 clique.
 - `api/playback-search.js` & `api/itunes.js` — Funções Serverless da Vercel (`vercel.json`).
 - `server.mjs` — Servidor Node standalone para rodar o build completo em qualquer host Node.
 - `public/manifest.webmanifest`, `public/sw.js`, `public/icons/` — Identidade visual PWA (logo personalizada `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `logo-96.png`).

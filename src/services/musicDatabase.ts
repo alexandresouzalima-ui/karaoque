@@ -7,9 +7,20 @@ import {
   OnlineAudioMode,
   PlaybackCandidate,
   Song,
+  SyncConfidence,
 } from '../types/karaoke';
 import { TopKaraokeItem } from '../data/top200Karaoke';
-import { parseLrc } from '../utils/lrcParser';
+import {
+  buildOverridePlaybackCandidate,
+  findSongSyncOverride,
+  SongSyncOverride,
+} from '../data/songSyncOverrides';
+import {
+  analyzeLrcQuality,
+  isNonSingableLyricText,
+  LrcQualityReport,
+  parseLrc,
+} from '../utils/lrcParser';
 import { MAJOR_SCALE_INTERVALS, MINOR_SCALE_INTERVALS } from '../utils/musicTheory';
 
 interface LrcLibRecord {
@@ -57,6 +68,14 @@ export interface OnlineCatalogEntry {
   youtubeVideoId?: string;
   playbackCandidates?: PlaybackCandidate[];
   lyricCandidates?: LyricCandidate[];
+  selectedLrcId?: number;
+  lrcAlbumName?: string;
+  lrcDurationSec?: number;
+  syncConfidence?: SyncConfidence;
+  syncDurationDiffSec?: number;
+  syncOverrideApplied?: boolean;
+  syncOverrideNote?: string;
+  defaultLyricDelaySec?: number;
 }
 
 export interface SyncedLrcCandidate {
@@ -68,7 +87,22 @@ export interface SyncedLrcCandidate {
   firstLyricSec: number;
   syncedLyrics: string;
   score: number;
+  isLive?: boolean;
+  outOfOrderCount?: number;
 }
+
+interface RankedLrcItem {
+  rec: LrcLibRecord;
+  firstSec: number;
+  firstLine: string;
+  score: number;
+  isLive: boolean;
+  quality: LrcQualityReport;
+}
+
+const LRCLIB_HEADERS = {
+  'Lrclib-Client': 'KaraOque v2.0 (https://karaoque-xi.vercel.app)',
+};
 
 let cachedAudiusHost: string | null = null;
 
@@ -100,9 +134,7 @@ async function searchLrcLib(query: string): Promise<LrcLibRecord[]> {
     const res = await fetch(
       `https://lrclib.net/api/search?q=${encodeURIComponent(query)}`,
       {
-        headers: {
-          'Lrclib-Client': 'KaraOque v1.0 (https://karaoque.local)',
-        },
+        headers: LRCLIB_HEADERS,
         signal: controller.signal,
       },
     );
@@ -115,6 +147,107 @@ async function searchLrcLib(query: string): Promise<LrcLibRecord[]> {
   }
 }
 
+async function searchLrcLibStructured(
+  title: string,
+  artist: string,
+): Promise<LrcLibRecord[]> {
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5500);
+    const params = new URLSearchParams({ track_name: title.trim() });
+    if (artist.trim()) params.set('artist_name', artist.trim());
+    const res = await fetch(`https://lrclib.net/api/search?${params.toString()}`, {
+      headers: LRCLIB_HEADERS,
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+    if (!res.ok) return [];
+    const data = (await res.json()) as LrcLibRecord[];
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+async function fetchLrcLibExact(
+  title: string,
+  artist: string,
+  durationSec?: number,
+): Promise<LrcLibRecord | null> {
+  if (!title.trim() || !artist.trim()) return null;
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4500);
+    const params = new URLSearchParams({
+      track_name: title.trim(),
+      artist_name: artist.trim(),
+    });
+    if (durationSec && durationSec >= 60) {
+      params.set('duration', String(Math.round(durationSec)));
+    }
+    const res = await fetch(`https://lrclib.net/api/get?${params.toString()}`, {
+      headers: LRCLIB_HEADERS,
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = (await res.json()) as LrcLibRecord;
+    return data && typeof data.id === 'number' ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchLrcLibById(id: number): Promise<LrcLibRecord | null> {
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4500);
+    const res = await fetch(`https://lrclib.net/api/get/${id}`, {
+      headers: LRCLIB_HEADERS,
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = (await res.json()) as LrcLibRecord;
+    return data && typeof data.id === 'number' ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+function dedupeLrcRecords(lists: Array<LrcLibRecord | LrcLibRecord[] | null>): LrcLibRecord[] {
+  const byId = new Map<number, LrcLibRecord>();
+  for (const item of lists) {
+    if (!item) continue;
+    const arr = Array.isArray(item) ? item : [item];
+    for (const rec of arr) {
+      if (rec && typeof rec.id === 'number' && !byId.has(rec.id)) {
+        byId.set(rec.id, rec);
+      }
+    }
+  }
+  return [...byId.values()];
+}
+
+async function searchLrcLibEnhanced(
+  title: string,
+  artist: string,
+  refDurationSec?: number,
+  preferredLrcId?: number,
+): Promise<LrcLibRecord[]> {
+  const cleanTitle = title.replace(/\(.*?\)/g, '').trim() || title.trim();
+  const shortArtist = (artist.split('&')[0] ?? artist).split(',')[0]?.trim() ?? '';
+
+  const [structured, broad, exact, pinned] = await Promise.all([
+    searchLrcLibStructured(cleanTitle, shortArtist),
+    searchLrcLib(`${cleanTitle} ${shortArtist}`.trim()),
+    refDurationSec ? fetchLrcLibExact(cleanTitle, shortArtist, refDurationSec) : Promise.resolve(null),
+    preferredLrcId ? fetchLrcLibById(preferredLrcId) : Promise.resolve(null),
+  ]);
+
+  return dedupeLrcRecords([pinned, exact, structured, broad]);
+}
+
 const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '');
 
 /**
@@ -125,7 +258,7 @@ async function searchMetadataOnly(query: string): Promise<ItunesArtworkTrack[]> 
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 3500);
     const res = await fetch(
-      `${API_BASE}/api/itunes/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=8&country=BR`,
+      `${API_BASE}/api/itunes/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=10&country=BR`,
       { signal: controller.signal },
     );
     window.clearTimeout(timer);
@@ -145,7 +278,7 @@ async function searchStudioPlaybacks(
 ): Promise<PlaybackCandidate[]> {
   try {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 7000);
+    const timer = window.setTimeout(() => controller.abort(), 7500);
     const params = new URLSearchParams({
       title,
       artist,
@@ -197,30 +330,13 @@ function normalizeText(value: string): string {
 }
 
 export function extractFirstLyricSec(syncedLyrics: string): number {
-  const regex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.+)/;
-  const lines = syncedLyrics.split(/\r?\n/);
-  for (const line of lines) {
-    const m = line.match(regex);
-    if (!m) continue;
-    const text = m[4].trim();
-    if (!text || /^[\s♪♫•\-_.]+$/.test(text)) continue;
-    const mins = parseInt(m[1], 10);
-    const secs = parseInt(m[2], 10);
-    const fracRaw = m[3] ?? '0';
-    const frac =
-      fracRaw.length === 3
-        ? parseInt(fracRaw, 10) / 1000
-        : fracRaw.length === 2
-          ? parseInt(fracRaw, 10) / 100
-          : parseInt(fracRaw, 10) / 10;
-    return mins * 60 + secs + frac;
-  }
-  return 0;
+  const lines = parseLrc(syncedLyrics, 300, { allowPlainFallback: false });
+  return lines[0]?.start ?? 0;
 }
 
 export function shiftLrcTimestamps(lrcText: string, deltaSec: number): string {
   if (Math.abs(deltaSec) < 0.01) return lrcText;
-  const tagRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+  const tagRegex = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
   return lrcText.replace(tagRegex, (_match, mStr: string, sStr: string, fStr?: string) => {
     const mins = parseInt(mStr, 10);
     const secs = parseInt(sStr, 10);
@@ -254,13 +370,9 @@ const NUMBER_WORD_MAP: Record<string, string[]> = {
 };
 
 function extractFirstLyricLineText(syncedLyrics: string): string {
-  const regex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.+)/;
-  for (const line of syncedLyrics.split(/\r?\n/)) {
-    const m = line.match(regex);
-    if (!m) continue;
-    const text = m[4].trim();
-    if (!text || /^[\s♪♫•\-_.]+$/.test(text)) continue;
-    return text;
+  const lines = parseLrc(syncedLyrics, 300, { allowPlainFallback: false });
+  for (const l of lines) {
+    if (!isNonSingableLyricText(l.text)) return l.text;
   }
   return '';
 }
@@ -270,25 +382,22 @@ function lyricsMatchTitleAuthenticity(lyricsRaw: string, targetTitle: string): n
   const normTitle = normalizeText(targetTitle.replace(/\(.*?\)/g, ''));
   if (!normLyrics || !normTitle) return 0;
 
-  // Exact full title appears in the lyrics (huge authenticity signal!)
   if (normTitle.length >= 4 && normLyrics.includes(normTitle)) {
-    return 48;
+    return 46;
   }
 
-  // Check spelled-out Portuguese numbers (e.g. "500 graus" -> "quinhentos graus")
   let altTitle = normTitle;
   for (const [num, words] of Object.entries(NUMBER_WORD_MAP)) {
     if (altTitle.includes(num)) {
       for (const w of words) {
         if (normLyrics.includes(altTitle.replace(num, w))) {
-          return 48;
+          return 46;
         }
       }
       altTitle = altTitle.replace(num, words[0]);
     }
   }
 
-  // Significant title words appearing in the lyrics body
   const titleWords = normTitle
     .split(/\s+/)
     .filter((w) => w.length >= 3 || /^\d+$/.test(w));
@@ -303,15 +412,23 @@ function lyricsMatchTitleAuthenticity(lyricsRaw: string, targetTitle: string): n
   }
 
   const ratio = hits / titleWords.length;
-  if (ratio >= 0.8) return 38;
-  if (ratio >= 0.5) return 22;
-  if (ratio > 0) return 8;
-  return -24; // Suspicious: NONE of the song title words appear anywhere in the lyrics!
+  if (ratio >= 0.8) return 36;
+  if (ratio >= 0.5) return 20;
+  if (ratio > 0) return 6;
+  return -26;
 }
 
+const LIVE_TEXT_REGEX =
+  /ao vivo|\blive\b|acustico|acústico|unplugged|\bdvd\b|mtv|quero ouvir|palmas|aplausos|turn[eê]|\btour\b|pocket show/i;
+
 function isLikelyLiveVersion(rec: LrcLibRecord): boolean {
-  const sample = `${rec.trackName} ${rec.albumName ?? ''} ${(rec.plainLyrics ?? rec.syncedLyrics ?? '').slice(0, 260)}`;
-  return /ao vivo|\blive\b|acustico|acústico|quero ouvir|palmas|aplausos|unplugged/i.test(sample);
+  const sample = `${rec.trackName} ${rec.albumName ?? ''} ${(rec.plainLyrics ?? rec.syncedLyrics ?? '').slice(0, 320)}`;
+  return LIVE_TEXT_REGEX.test(sample);
+}
+
+function isLikelyLivePlayback(pb: PlaybackCandidate): boolean {
+  if (typeof pb.isLive === 'boolean') return pb.isLive;
+  return LIVE_TEXT_REGEX.test(`${pb.title} ${pb.author}`);
 }
 
 function rankLrcRecords(
@@ -319,92 +436,114 @@ function rankLrcRecords(
   targetDurationSec?: number,
   targetTitle?: string,
   targetArtist?: string,
-): Array<{ rec: LrcLibRecord; firstSec: number; firstLine: string; score: number }> {
-  const withFirst = records
+  preferredLrcId?: number,
+): RankedLrcItem[] {
+  const withQuality = records
     .filter((r) => !r.instrumental && Boolean(r.syncedLyrics) && (r.duration ?? 180) >= 60)
-    .map((rec) => ({
-      rec,
-      firstSec: extractFirstLyricSec(rec.syncedLyrics ?? ''),
-      firstLine: extractFirstLyricLineText(rec.syncedLyrics ?? ''),
-    }));
+    .map((rec) => {
+      const quality = analyzeLrcQuality(rec.syncedLyrics ?? '', targetDurationSec ?? rec.duration);
+      return {
+        rec,
+        quality,
+        firstSec: quality.firstSec,
+        firstLine: extractFirstLyricLineText(rec.syncedLyrics ?? ''),
+        isLive: isLikelyLiveVersion(rec),
+      };
+    })
+    .filter((item) => item.quality.lineCount >= 4);
 
-  if (withFirst.length === 0) return [];
+  if (withQuality.length === 0) return [];
 
-  return withFirst
+  const targetWantsLive = targetTitle ? LIVE_TEXT_REGEX.test(targetTitle) : false;
+
+  return withQuality
     .map((item) => {
       let score = 0;
+
+      // 0. Manual curated override pin
+      if (preferredLrcId && item.rec.id === preferredLrcId) {
+        score += 500;
+      }
 
       // 1. Strict Title & Artist verification (prevents matching a completely different song!)
       if (targetTitle) {
         const cleanRecTitle = item.rec.trackName.replace(/\(.*?\)/g, '').trim();
         const titleSim = similarityScore(targetTitle, cleanRecTitle);
-        if (titleSim >= 0.85) score += 35;
-        else if (titleSim >= 0.6) score += 18;
-        else score -= 60;
+        if (titleSim >= 0.88) score += 38;
+        else if (titleSim >= 0.65) score += 20;
+        else if (titleSim >= 0.45) score -= 12;
+        else score -= 75;
       }
       if (targetArtist) {
         const artistSim = similarityScore(targetArtist, item.rec.artistName);
-        if (artistSim >= 0.65) score += 25;
-        else if (artistSim >= 0.35) score += 10;
-        else score -= 40;
+        if (artistSim >= 0.65) score += 28;
+        else if (artistSim >= 0.35) score += 12;
+        else score -= 45;
       }
 
-      // 2. Lyrics body authenticity check (catches mislabeled LRCLIB entries like "500 Graus"!)
+      // 2. Lyrics body authenticity check (catches mislabeled LRCLIB entries)
       if (targetTitle) {
         score += lyricsMatchTitleAuthenticity(item.rec.syncedLyrics ?? '', targetTitle);
       }
 
-      // 3. Consensus bonus: count how many other records share a similar intro time
+      // 3. LRC chronological order, density & timeline coverage quality!
+      score += item.quality.score;
+
+      // 4. Consensus bonus among reliable peers with same live/studio type
       let consensusPeers = 0;
-      for (const other of withFirst) {
-        if (other.rec.id !== item.rec.id && Math.abs(other.firstSec - item.firstSec) <= 2.5) {
+      for (const other of withQuality) {
+        if (
+          other.rec.id !== item.rec.id &&
+          other.isLive === item.isLive &&
+          other.quality.isReliable &&
+          Math.abs(other.firstSec - item.firstSec) <= 2.5
+        ) {
           consensusPeers++;
         }
       }
-      score += Math.min(24, consensusPeers * 8);
+      score += Math.min(20, consensusPeers * 7);
 
-      // 4. Duration closeness to the actual studio playback audio (CRITICAL for exact sync!)
+      // 5. Duration closeness to the target audio
       const durationDiff =
         targetDurationSec && targetDurationSec > 20 && item.rec.duration
           ? Math.abs(item.rec.duration - targetDurationSec)
           : null;
 
       if (durationDiff !== null) {
-        if (durationDiff <= 4) score += 58;
-        else if (durationDiff <= 8) score += 42;
-        else if (durationDiff <= 15) score += 20;
-        else if (durationDiff > 25) score -= 45;
+        if (durationDiff <= 2) score += 62;
+        else if (durationDiff <= 5) score += 46;
+        else if (durationDiff <= 9) score += 26;
+        else if (durationDiff <= 15) score += 8;
+        else if (durationDiff <= 25) score -= 24;
+        else score -= 58;
       }
 
-      // 5. Realistic intro check (only penalize <1.2s if duration does NOT closely match the studio track)
-      if (item.firstSec < 1.2 && (durationDiff === null || durationDiff > 6)) {
-        score -= 16;
-      } else if (item.firstSec >= 4 && item.firstSec <= 45) {
+      // 6. Realistic intro check
+      if (item.firstSec < 1.2 && (durationDiff === null || durationDiff > 5)) {
+        score -= 14;
+      } else if (item.firstSec >= 3 && item.firstSec <= 48) {
         score += 8;
       }
 
-      // 6. Mild preference for studio over live
-      if (isLikelyLiveVersion(item.rec)) {
-        score -= 6;
+      // 7. Studio vs Live preference (respecting target title)
+      if (!targetWantsLive) {
+        score += item.isLive ? -22 : 12;
       } else {
-        score += 6;
+        score += item.isLive ? 14 : -12;
       }
-
-      const lineCount = (item.rec.syncedLyrics ?? '').split(/\r?\n/).filter((l) => l.includes(']')).length;
-      if (lineCount >= 12) score += 6;
 
       return { ...item, score };
     })
     .sort((a, b) => b.score - a.score);
 }
 
-function buildDistinctLyricCandidates(
-  ranked: Array<{ rec: LrcLibRecord; firstSec: number; firstLine: string; score: number }>,
-): LyricCandidate[] {
+function buildDistinctLyricCandidates(ranked: RankedLrcItem[]): LyricCandidate[] {
   const out: LyricCandidate[] = [];
   const seen = new Set<string>();
   for (const item of ranked) {
-    const sig = `${normalizeText(item.firstLine.slice(0, 32))}::${Math.round(item.firstSec)}`;
+    // Do not include clearly corrupted or wrong-song LRCs as selectable candidates
+    if (item.score < -15 && out.length > 0) continue;
+    const sig = `${item.rec.id}::${Math.round(item.firstSec)}::${item.rec.duration ? Math.round(item.rec.duration) : 'x'}`;
     if (seen.has(sig)) continue;
     seen.add(sig);
     out.push({
@@ -414,8 +553,11 @@ function buildDistinctLyricCandidates(
       firstLyricSec: item.firstSec,
       duration: item.rec.duration ? Math.round(item.rec.duration) : null,
       syncedLyrics: item.rec.syncedLyrics ?? '',
+      isLive: item.isLive,
+      qualityScore: item.score,
+      outOfOrderCount: item.quality.outOfOrderCount,
     });
-    if (out.length >= 4) break;
+    if (out.length >= 6) break;
   }
   return out;
 }
@@ -435,11 +577,307 @@ function similarityScore(a: string, b: string): number {
   return hits / Math.max(1, Math.min(wordsA.size, wordsB.size));
 }
 
+function scorePlaybackLyricPair(
+  pb: PlaybackCandidate,
+  lrc: RankedLrcItem,
+  targetWantsLive: boolean,
+): { pairScore: number; durDiff: number | null; liveMismatch: boolean } {
+  const pbIsLive = isLikelyLivePlayback(pb);
+  const liveMismatch = pbIsLive !== lrc.isLive;
+  const durDiff =
+    lrc.rec.duration && lrc.rec.duration >= 60
+      ? Math.abs(pb.seconds - lrc.rec.duration)
+      : null;
+
+  let pairScore = (pb.score ?? 0) * 0.85 + lrc.score;
+
+  // Tight duration matching is the #1 guarantee of studio-master alignment
+  if (durDiff !== null) {
+    if (durDiff <= 2) pairScore += 76;
+    else if (durDiff <= 4) pairScore += 56;
+    else if (durDiff <= 7) pairScore += 34;
+    else if (durDiff <= 12) pairScore += 12;
+    else if (durDiff <= 20) pairScore -= 22;
+    else if (durDiff <= 35) pairScore -= 56;
+    else pairScore -= 90;
+  }
+
+  // Live vs Studio parity prevents out-of-order choruses/spoken interludes!
+  if (liveMismatch) {
+    pairScore -= 78;
+  } else if (!pbIsLive && !lrc.isLive) {
+    pairScore += targetWantsLive ? 4 : 28;
+  } else if (pbIsLive && lrc.isLive) {
+    pairScore += durDiff !== null && durDiff <= 5 ? 14 : -8;
+  }
+
+  // Strongly prefer reliable, monotonic, full-coverage LRC
+  if (lrc.quality.isReliable) pairScore += 22;
+  else pairScore -= 42;
+
+  if (lrc.quality.outOfOrderCount >= 2) {
+    pairScore -= 55;
+  }
+
+  // Official studio playback with tight duration match gets extra reliability boost
+  if (pb.isOfficial && durDiff !== null && durDiff <= 5 && !liveMismatch) {
+    pairScore += 32;
+  }
+
+  return { pairScore, durDiff, liveMismatch };
+}
+
+function computeSyncConfidence(
+  override: SongSyncOverride | null,
+  lrc: RankedLrcItem | undefined,
+  durDiff: number | null,
+  liveMismatch: boolean,
+): SyncConfidence {
+  if (override?.verified) return 'verified';
+  if (!lrc) return 'low';
+  if (
+    lrc.quality.isReliable &&
+    lrc.quality.outOfOrderCount === 0 &&
+    !liveMismatch &&
+    durDiff !== null &&
+    durDiff <= 4
+  ) {
+    return 'high';
+  }
+  if (
+    lrc.quality.isReliable &&
+    !liveMismatch &&
+    (durDiff === null || durDiff <= 10)
+  ) {
+    return 'medium';
+  }
+  return 'low';
+}
+
+interface JointPairResult {
+  primaryPlayback: PlaybackCandidate;
+  orderedPlaybacks: PlaybackCandidate[];
+  bestLrc: RankedLrcItem | undefined;
+  lyricCandidates: LyricCandidate[];
+  syncConfidence: SyncConfidence;
+  syncDurationDiffSec: number | undefined;
+}
+
+function selectBestPlaybackAndLyricPair(
+  playbacks: PlaybackCandidate[],
+  lrcRecords: LrcLibRecord[],
+  targetTitle: string,
+  targetArtist: string,
+  studioRefDuration?: number,
+  override?: SongSyncOverride | null,
+): JointPairResult {
+  const targetWantsLive = LIVE_TEXT_REGEX.test(targetTitle);
+
+  // Rank LRCs once against studio reference duration to filter junk early
+  const baseRankedLrc = rankLrcRecords(
+    lrcRecords,
+    studioRefDuration,
+    targetTitle,
+    targetArtist,
+    override?.preferredLrcId,
+  );
+  const viableLrcs = baseRankedLrc.filter((r) => r.score >= -15).slice(0, 10);
+  const lrcPool = viableLrcs.length > 0 ? viableLrcs : baseRankedLrc.slice(0, 5);
+
+  // Prepend override playback if specified
+  let playbackPool = [...playbacks];
+  if (override?.youtubeVideoId) {
+    const existing = playbackPool.find((p) => p.videoId === override.youtubeVideoId);
+    const pinned =
+      existing ??
+      buildOverridePlaybackCandidate(
+        override,
+        targetTitle,
+        targetArtist,
+        studioRefDuration ?? playbacks[0]?.seconds ?? 210,
+      );
+    if (pinned) {
+      playbackPool = [
+        { ...pinned, score: Math.max(999, pinned.score ?? 999) },
+        ...playbackPool.filter((p) => p.videoId !== pinned.videoId),
+      ];
+    }
+  }
+
+  // If no viable LRC exists, keep playbacks ordered by their studio playback score
+  if (lrcPool.length === 0) {
+    const ordered = [...playbackPool].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+    return {
+      primaryPlayback: ordered[0],
+      orderedPlaybacks: ordered,
+      bestLrc: undefined,
+      lyricCandidates: [],
+      syncConfidence: override?.verified ? 'verified' : 'low',
+      syncDurationDiffSec: undefined,
+    };
+  }
+
+  // Score every (playback, lrc) pair together!
+  let bestPair: {
+    pb: PlaybackCandidate;
+    lrc: RankedLrcItem;
+    pairScore: number;
+    durDiff: number | null;
+    liveMismatch: boolean;
+  } | null = null;
+
+  const bestScorePerPlayback = new Map<string, number>();
+
+  for (const pb of playbackPool) {
+    let pbBest = -Infinity;
+    for (const lrc of lrcPool) {
+      const evaluated = scorePlaybackLyricPair(pb, lrc, targetWantsLive);
+      if (evaluated.pairScore > pbBest) {
+        pbBest = evaluated.pairScore;
+      }
+      if (!bestPair || evaluated.pairScore > bestPair.pairScore) {
+        bestPair = { pb, lrc, ...evaluated };
+      }
+    }
+    bestScorePerPlayback.set(pb.videoId, pbBest);
+  }
+
+  const orderedPlaybacks = [...playbackPool].sort(
+    (a, b) =>
+      (bestScorePerPlayback.get(b.videoId) ?? b.score ?? 0) -
+      (bestScorePerPlayback.get(a.videoId) ?? a.score ?? 0),
+  );
+
+  const winnerPb = bestPair?.pb ?? orderedPlaybacks[0];
+  const winnerLrc = bestPair?.lrc;
+
+  // Build lyric candidates ordered by how well they match the winning playback
+  const lrcsForWinner = [...lrcPool].sort(
+    (a, b) =>
+      scorePlaybackLyricPair(winnerPb, b, targetWantsLive).pairScore -
+      scorePlaybackLyricPair(winnerPb, a, targetWantsLive).pairScore,
+  );
+
+  const lyricCandidates = buildDistinctLyricCandidates(lrcsForWinner);
+  const syncConfidence = computeSyncConfidence(
+    override ?? null,
+    winnerLrc,
+    bestPair?.durDiff ?? null,
+    bestPair?.liveMismatch ?? false,
+  );
+
+  return {
+    primaryPlayback: winnerPb,
+    orderedPlaybacks,
+    bestLrc: winnerLrc,
+    lyricCandidates,
+    syncConfidence,
+    syncDurationDiffSec:
+      bestPair?.durDiff !== null && bestPair?.durDiff !== undefined
+        ? Math.round(bestPair.durDiff)
+        : undefined,
+  };
+}
+
+/**
+ * Picks the best matching LRC candidate when the user switches playback versions
+ * in SongSetupModal or KaraokeStage, and rebuilds synchronized lyrics & melody bars!
+ */
+export function pickBestLyricCandidateForPlayback(
+  candidates: LyricCandidate[],
+  playback: PlaybackCandidate,
+): { candidate: LyricCandidate; durDiff: number | null; confidence: SyncConfidence } | null {
+  if (!candidates || candidates.length === 0) return null;
+
+  const pbIsLive = isLikelyLivePlayback(playback);
+  let best: { candidate: LyricCandidate; score: number; durDiff: number | null; liveMismatch: boolean } | null =
+    null;
+
+  for (const cand of candidates) {
+    const durDiff = cand.duration ? Math.abs(playback.seconds - cand.duration) : null;
+    const candIsLive = Boolean(cand.isLive);
+    const liveMismatch = pbIsLive !== candIsLive;
+
+    let score = cand.qualityScore ?? 0;
+    if (durDiff !== null) {
+      if (durDiff <= 2) score += 75;
+      else if (durDiff <= 4) score += 55;
+      else if (durDiff <= 7) score += 32;
+      else if (durDiff <= 12) score += 10;
+      else if (durDiff <= 20) score -= 22;
+      else score -= 60;
+    }
+    if (liveMismatch) score -= 75;
+    if ((cand.outOfOrderCount ?? 0) >= 2) score -= 50;
+
+    if (!best || score > best.score) {
+      best = { candidate: cand, score, durDiff, liveMismatch };
+    }
+  }
+
+  if (!best) return null;
+  const confidence: SyncConfidence =
+    !best.liveMismatch &&
+    (best.candidate.outOfOrderCount ?? 0) === 0 &&
+    best.durDiff !== null &&
+    best.durDiff <= 4
+      ? 'high'
+      : !best.liveMismatch && (best.durDiff === null || best.durDiff <= 10)
+        ? 'medium'
+        : 'low';
+
+  return {
+    candidate: best.candidate,
+    durDiff: best.durDiff !== null ? Math.round(best.durDiff) : null,
+    confidence,
+  };
+}
+
+export function rebuildSongForPlayback(song: Song, playback: PlaybackCandidate): Song {
+  const bestMatch = pickBestLyricCandidateForPlayback(song.lyricCandidates ?? [], playback);
+  const fullDuration = Math.max(60, Math.round(playback.seconds || song.duration));
+
+  if (!bestMatch || song.syncOverrideApplied) {
+    return {
+      ...song,
+      youtubeVideoId: playback.videoId,
+      duration: fullDuration,
+      syncDurationDiffSec:
+        song.lrcDurationSec !== undefined
+          ? Math.round(Math.abs(fullDuration - song.lrcDurationSec))
+          : song.syncDurationDiffSec,
+    };
+  }
+
+  const lyrics = parseLrc(bestMatch.candidate.syncedLyrics, fullDuration, {
+    allowPlainFallback: false,
+  });
+  const { notes, chords } = buildNotesAndChordsFromLyrics(
+    lyrics,
+    fullDuration,
+    song.baseKeyIndex,
+    song.mode,
+  );
+
+  return {
+    ...song,
+    youtubeVideoId: playback.videoId,
+    duration: fullDuration,
+    lyrics,
+    notes,
+    chords,
+    selectedLrcId: bestMatch.candidate.id,
+    lrcAlbumName: bestMatch.candidate.albumName,
+    lrcDurationSec: bestMatch.candidate.duration ?? undefined,
+    syncConfidence: bestMatch.confidence,
+    syncDurationDiffSec: bestMatch.durDiff ?? undefined,
+  };
+}
+
 /**
  * Searches ONLY FULL-LENGTH songs (>= 60s, ZERO 30-second previews!):
- * - Full-length synced LRC lyrics (LRCLIB, ranked by studio intro consensus & duration)
- * - Full-length ad-free streaming audio from Audius when an exact duration match exists,
- *   otherwise full-length harmonic accompaniment synced 100% to the complete LRC song!
+ * - Full-length synced LRC lyrics (LRCLIB, validated for chronological order & studio sync)
+ * - Real studio playbacks paired jointly with the closest matching studio LRC!
  */
 export async function searchOnlineCatalog(query: string): Promise<OnlineCatalogEntry[]> {
   const clean = query.trim();
@@ -462,7 +900,7 @@ export async function searchOnlineCatalog(query: string): Promise<OnlineCatalogE
   const groupedLrc = new Map<string, LrcLibRecord[]>();
   for (const rec of lrcRecords) {
     if (rec.instrumental || !rec.syncedLyrics) continue;
-    if (rec.duration && rec.duration < 60) continue; // Reject short snippets
+    if (rec.duration && rec.duration < 60) continue;
     const baseTitle = normalizeText(rec.trackName.replace(/\(.*?\)/g, ''));
     const baseArtist = normalizeText(rec.artistName.split(',')[0] ?? rec.artistName);
     const key = `${baseTitle}::${baseArtist}`;
@@ -471,20 +909,21 @@ export async function searchOnlineCatalog(query: string): Promise<OnlineCatalogE
     groupedLrc.set(key, list);
   }
 
-  const results: OnlineCatalogEntry[] = [];
+  const results: Array<{ entry: OnlineCatalogEntry; groupRecords: LrcLibRecord[]; refDuration?: number }> = [];
   const seenKeys = new Set<string>();
 
   for (const [groupKey, groupRecords] of groupedLrc.entries()) {
     seenKeys.add(groupKey);
     const sampleRec = groupRecords[0];
 
-    // Use metadataTracks strictly for studio reference duration & cover art (NEVER 30s preview audio!)
+    // Prefer studio iTunes match for reference duration & artwork
     let matchedMeta: ItunesArtworkTrack | undefined;
     let bestMetaScore = 0.52;
     for (const mt of metadataTracks) {
       const titleSim = similarityScore(sampleRec.trackName, mt.trackName);
       const artistSim = similarityScore(sampleRec.artistName, mt.artistName);
-      const combined = titleSim * 0.65 + artistSim * 0.35;
+      const livePenalty = LIVE_TEXT_REGEX.test(mt.trackName) ? -0.15 : 0;
+      const combined = titleSim * 0.65 + artistSim * 0.35 + livePenalty;
       if (combined > bestMetaScore) {
         bestMetaScore = combined;
         matchedMeta = mt;
@@ -495,20 +934,21 @@ export async function searchOnlineCatalog(query: string): Promise<OnlineCatalogE
       ? matchedMeta.trackTimeMillis / 1000
       : undefined;
 
+    const override = findSongSyncOverride('', sampleRec.trackName, sampleRec.artistName);
     const ranked = rankLrcRecords(
       groupRecords,
       refDuration,
       sampleRec.trackName,
       sampleRec.artistName,
+      override?.preferredLrcId,
     );
     const bestEntry = ranked[0];
-    if (!bestEntry) continue;
+    if (!bestEntry || (!bestEntry.quality.isReliable && bestEntry.score < 0)) continue;
     const rec = bestEntry.rec;
     const lyricCandidates = buildDistinctLyricCandidates(ranked);
 
-    // Match full-length Audius track (>= 65s and matching duration)
     let matchedAudius: AudiusTrack | undefined;
-    let bestAudiusScore = 0.62;
+    let bestAudiusScore = 0.65;
     for (const at of audiusResult.tracks) {
       const atTitleNorm = normalizeText(at.title);
       if (
@@ -521,7 +961,7 @@ export async function searchOnlineCatalog(query: string): Promise<OnlineCatalogE
       ) {
         continue;
       }
-      if (rec.duration && rec.duration > 60 && Math.abs(at.duration - rec.duration) > 14) {
+      if (rec.duration && rec.duration > 60 && Math.abs(at.duration - rec.duration) > 10) {
         continue;
       }
       const titleSim = similarityScore(rec.trackName, at.title);
@@ -552,50 +992,94 @@ export async function searchOnlineCatalog(query: string): Promise<OnlineCatalogE
             : 210);
 
     results.push({
-      id: `online-lrc-${rec.id}`,
-      title: rec.trackName,
-      artist: rec.artistName,
-      album: rec.albumName,
-      genre: matchedMeta?.primaryGenreName || matchedAudius?.genre || 'Catálogo Online',
-      duration,
-      syncedLyrics: rec.syncedLyrics ?? null,
-      plainLyrics: rec.plainLyrics ?? null,
-      hasSyncedLyrics: true,
-      firstLyricSec: Math.round(bestEntry.firstSec),
-      audioUrl,
-      audioMode,
-      coverUrl,
-      lyricCandidates,
+      groupRecords,
+      refDuration: refDuration ?? duration,
+      entry: {
+        id: `online-lrc-${rec.id}`,
+        title: rec.trackName,
+        artist: rec.artistName,
+        album: rec.albumName,
+        genre: matchedMeta?.primaryGenreName || matchedAudius?.genre || 'Catálogo Online',
+        duration,
+        syncedLyrics: override?.customSyncedLyrics ?? rec.syncedLyrics ?? null,
+        plainLyrics: rec.plainLyrics ?? null,
+        hasSyncedLyrics: Boolean(override?.customSyncedLyrics ?? rec.syncedLyrics),
+        firstLyricSec: Math.round(bestEntry.firstSec),
+        audioUrl,
+        audioMode,
+        coverUrl,
+        lyricCandidates,
+        selectedLrcId: rec.id,
+        lrcAlbumName: rec.albumName,
+        lrcDurationSec: rec.duration ? Math.round(rec.duration) : undefined,
+        syncOverrideApplied: Boolean(override),
+        syncOverrideNote: override?.note,
+        defaultLyricDelaySec: override?.lyricDelaySec,
+      },
     });
 
-    if (results.length >= 18) break;
+    if (results.length >= 16) break;
   }
 
-  // Enrich the top online search results with real studio karaoke playbacks in parallel!
+  // Enrich the top online search results with jointly paired studio playbacks in parallel!
   const topToEnrich = results.slice(0, 6);
   await Promise.all(
-    topToEnrich.map(async (entry) => {
+    topToEnrich.map(async (item) => {
+      const { entry, groupRecords, refDuration } = item;
       if (entry.audioMode === 'full') return;
-      const playbacks = await searchStudioPlaybacks(entry.title, entry.artist, entry.duration);
-      if (playbacks.length > 0) {
-        entry.youtubeVideoId = playbacks[0].videoId;
-        entry.playbackCandidates = playbacks;
-        entry.audioMode = 'youtube_playback';
-        if (!entry.coverUrl && playbacks[0].thumbnail) {
-          entry.coverUrl = playbacks[0].thumbnail;
-        }
+      const playbacks = await searchStudioPlaybacks(entry.title, entry.artist, refDuration ?? entry.duration);
+      if (playbacks.length === 0) return;
+
+      const override = findSongSyncOverride(entry.id, entry.title, entry.artist);
+      const paired = selectBestPlaybackAndLyricPair(
+        playbacks,
+        groupRecords,
+        entry.title,
+        entry.artist,
+        refDuration ?? entry.duration,
+        override,
+      );
+
+      entry.youtubeVideoId = paired.primaryPlayback.videoId;
+      entry.playbackCandidates = paired.orderedPlaybacks;
+      entry.duration = Math.max(65, Math.round(paired.primaryPlayback.seconds || entry.duration));
+      entry.audioMode = 'youtube_playback';
+      entry.syncConfidence = paired.syncConfidence;
+      entry.syncDurationDiffSec = paired.syncDurationDiffSec;
+      if (paired.bestLrc) {
+        entry.syncedLyrics = override?.customSyncedLyrics ?? paired.bestLrc.rec.syncedLyrics ?? entry.syncedLyrics;
+        entry.selectedLrcId = paired.bestLrc.rec.id;
+        entry.lrcAlbumName = paired.bestLrc.rec.albumName;
+        entry.lrcDurationSec = paired.bestLrc.rec.duration
+          ? Math.round(paired.bestLrc.rec.duration)
+          : undefined;
+        entry.firstLyricSec = Math.round(paired.bestLrc.firstSec);
+      }
+      if (paired.lyricCandidates.length > 0) {
+        entry.lyricCandidates = paired.lyricCandidates;
+      }
+      if (!entry.coverUrl && paired.primaryPlayback.thumbnail) {
+        entry.coverUrl = paired.primaryPlayback.thumbnail;
       }
     }),
   );
 
   // ONLY return songs that have REAL studio playback or full Audius audio (never fake piano/synth!)
-  const realAudioOnly = results.filter(
-    (r) => r.audioMode === 'youtube_playback' || r.audioMode === 'full',
-  );
+  const realAudioOnly = results
+    .map((r) => r.entry)
+    .filter((r) => r.audioMode === 'youtube_playback' || r.audioMode === 'full');
+
+  const confWeight: Record<SyncConfidence, number> = {
+    verified: 40,
+    high: 30,
+    medium: 18,
+    low: 0,
+  };
 
   realAudioOnly.sort((a, b) => {
     const scoreOf = (x: OnlineCatalogEntry) =>
-      x.audioMode === 'youtube_playback' ? 12 : 10;
+      (x.audioMode === 'youtube_playback' ? 12 : 10) +
+      (x.syncConfidence ? confWeight[x.syncConfidence] : 0);
     return scoreOf(b) - scoreOf(a);
   });
 
@@ -701,9 +1185,11 @@ export function onlineEntryToSong(
   const baseKeyIndex = overrides?.baseKeyIndex ?? hash % 12;
   const mode: MusicalMode = overrides?.mode ?? (hash % 3 === 0 ? 'Menor' : 'Maior');
 
-  const rawText = entry.syncedLyrics || entry.plainLyrics || '';
   const fullDuration = Math.max(60, entry.duration);
-  const lyrics = parseLrc(rawText, fullDuration);
+  // Strictly parse timed LRC only for online songs (never fake evenly-spaced plain text!)
+  const lyrics = entry.syncedLyrics
+    ? parseLrc(entry.syncedLyrics, fullDuration, { allowPlainFallback: false })
+    : [];
 
   const { notes, chords } = buildNotesAndChordsFromLyrics(
     lyrics,
@@ -714,8 +1200,8 @@ export function onlineEntryToSong(
 
   const modeDesc =
     entry.audioMode === 'youtube_playback'
-      ? 'Playback de Estúdio (Versão Original) + letra sincronizada (LRCLIB).'
-      : 'Áudio completo sem anúncios (Audius) + letra sincronizada (LRCLIB).';
+      ? 'Playback de Estúdio (Versão Original) + letra sincronizada verificada.'
+      : 'Áudio completo sem anúncios (Audius) + letra sincronizada.';
 
   return {
     id: finalId,
@@ -740,25 +1226,87 @@ export function onlineEntryToSong(
     youtubeVideoId: entry.youtubeVideoId,
     playbackCandidates: entry.playbackCandidates,
     lyricCandidates: entry.lyricCandidates,
+    selectedLrcId: entry.selectedLrcId,
+    lrcAlbumName: entry.lrcAlbumName,
+    lrcDurationSec: entry.lrcDurationSec,
+    syncConfidence: entry.syncConfidence,
+    syncDurationDiffSec: entry.syncDurationDiffSec,
+    syncOverrideApplied: entry.syncOverrideApplied,
+    syncOverrideNote: entry.syncOverrideNote,
+    defaultLyricDelaySec: entry.defaultLyricDelaySec,
   };
 }
 
 /**
  * Loads a complete Song directly from any of the 1,000 Karaoke catalog entries:
- * ALWAYS resolves real full-length studio karaoke playbacks (via /api/playback-search)
- * paired with verified, authenticity-checked full synced LRCLIB lyrics!
+ * 1. Checks curated sync overrides (applied from user GitHub Issue reports).
+ * 2. Resolves studio reference duration (iTunes + enhanced multi-endpoint LRCLIB) FIRST.
+ * 3. Fetches real studio playbacks WITH that exact reference duration.
+ * 4. Runs Joint (Playback x LRC) Pair Optimization enforcing duration proximity,
+ *    studio/live parity, and chronological lyric order!
  */
 export async function loadSongFromTop200Item(item: TopKaraokeItem): Promise<Song | null> {
-  const shortArtist = item.artist.split('&')[0]?.trim() ?? item.artist;
+  const shortArtist = (item.artist.split('&')[0] ?? item.artist).split('/')[0]?.trim() ?? item.artist;
   const query = `${item.title} ${shortArtist}`;
+  const override = findSongSyncOverride(item.id, item.title, item.artist);
 
-  const [lrcRecords, metadataTracks, playbacks] = await Promise.all([
-    searchLrcLib(query),
+  // Stage 1: Fetch studio metadata & LRCLIB records in parallel to get exact studio reference duration
+  const [metadataTracks, initialLrcRecords] = await Promise.all([
     searchMetadataOnly(query),
-    searchStudioPlaybacks(item.title, shortArtist),
+    searchLrcLibEnhanced(item.title, shortArtist, undefined, override?.preferredLrcId),
   ]);
 
-  if (playbacks.length === 0) {
+  // Pick studio iTunes match (penalize live tracks unless title asks for live)
+  const targetWantsLive = LIVE_TEXT_REGEX.test(item.title);
+  let matchedMeta: ItunesArtworkTrack | undefined;
+  let bestMetaScore = 0.45;
+  for (const mt of metadataTracks) {
+    const titleSim = similarityScore(item.title, mt.trackName);
+    const artistSim = similarityScore(shortArtist, mt.artistName);
+    const liveAdj = !targetWantsLive && LIVE_TEXT_REGEX.test(mt.trackName) ? -0.2 : 0;
+    const score = titleSim * 0.65 + artistSim * 0.35 + liveAdj;
+    if (score > bestMetaScore) {
+      bestMetaScore = score;
+      matchedMeta = mt;
+    }
+  }
+
+  const itunesRefDuration =
+    matchedMeta?.trackTimeMillis && matchedMeta.trackTimeMillis >= 60000
+      ? matchedMeta.trackTimeMillis / 1000
+      : undefined;
+
+  // Also check top reliable studio LRC duration as fallback/confirmation
+  const preliminaryLrcRank = rankLrcRecords(
+    initialLrcRecords,
+    itunesRefDuration,
+    item.title,
+    shortArtist,
+    override?.preferredLrcId,
+  );
+  const topReliableLrc = preliminaryLrcRank.find((r) => r.quality.isReliable && r.score >= 10);
+  const studioRefDuration =
+    override?.playbackDurationSec ??
+    itunesRefDuration ??
+    (topReliableLrc?.rec.duration && topReliableLrc.rec.duration >= 60
+      ? topReliableLrc.rec.duration
+      : undefined);
+
+  // Stage 2: Fetch studio playbacks WITH exact refDuration + exact LRCLIB /api/get lookup in parallel!
+  const [playbacks, exactLrc] = await Promise.all([
+    searchStudioPlaybacks(item.title, shortArtist, studioRefDuration),
+    studioRefDuration
+      ? fetchLrcLibExact(
+          item.title.replace(/\(.*?\)/g, '').trim(),
+          shortArtist,
+          studioRefDuration,
+        )
+      : Promise.resolve(null),
+  ]);
+
+  const allLrcRecords = dedupeLrcRecords([exactLrc, initialLrcRecords]);
+
+  if (playbacks.length === 0 && !override?.youtubeVideoId) {
     // Fallback for static-only hosting (without /api/playback-search): check full-length Audius audio
     const audiusResult = await searchAudiusFullTracks(query);
     const matchedAudius = audiusResult.tracks.find(
@@ -769,9 +1317,15 @@ export async function loadSongFromTop200Item(item: TopKaraokeItem): Promise<Song
     );
     if (!matchedAudius) return null;
 
-    const rankedLrc = rankLrcRecords(lrcRecords, matchedAudius.duration, item.title, shortArtist);
-    const verifiedRanked = rankedLrc.filter((r) => r.score >= 0);
-    const bestLrc = verifiedRanked[0] ?? rankedLrc[0];
+    const rankedLrc = rankLrcRecords(
+      allLrcRecords,
+      matchedAudius.duration,
+      item.title,
+      shortArtist,
+      override?.preferredLrcId,
+    );
+    const verifiedRanked = rankedLrc.filter((r) => r.score >= 0 && r.quality.isReliable);
+    const bestLrc = verifiedRanked[0] ?? rankedLrc.find((r) => r.score >= -10);
     const lyricCandidates = buildDistinctLyricCandidates(
       verifiedRanked.length > 0 ? verifiedRanked : rankedLrc,
     );
@@ -782,14 +1336,21 @@ export async function loadSongFromTop200Item(item: TopKaraokeItem): Promise<Song
       artist: item.artist,
       genre: item.genre,
       duration: Math.max(65, Math.round(matchedAudius.duration)),
-      syncedLyrics: bestLrc?.rec.syncedLyrics ?? null,
+      syncedLyrics: override?.customSyncedLyrics ?? bestLrc?.rec.syncedLyrics ?? null,
       plainLyrics: bestLrc?.rec.plainLyrics ?? null,
-      hasSyncedLyrics: Boolean(bestLrc?.rec.syncedLyrics),
+      hasSyncedLyrics: Boolean(override?.customSyncedLyrics ?? bestLrc?.rec.syncedLyrics),
       firstLyricSec: bestLrc ? Math.round(bestLrc.firstSec) : undefined,
       audioUrl: `${audiusResult.host}/v1/tracks/${matchedAudius.id}/stream?app_name=KaraOque`,
       audioMode: 'full',
       coverUrl: matchedAudius.artwork?.['480x480'] ?? matchedAudius.artwork?.['150x150'],
       lyricCandidates,
+      selectedLrcId: bestLrc?.rec.id,
+      lrcAlbumName: bestLrc?.rec.albumName,
+      lrcDurationSec: bestLrc?.rec.duration ? Math.round(bestLrc.rec.duration) : undefined,
+      syncConfidence: override?.verified ? 'verified' : bestLrc?.quality.isReliable ? 'medium' : 'low',
+      syncOverrideApplied: Boolean(override),
+      syncOverrideNote: override?.note,
+      defaultLyricDelaySec: override?.lyricDelaySec,
     };
 
     return onlineEntryToSong(entry, {
@@ -800,35 +1361,31 @@ export async function loadSongFromTop200Item(item: TopKaraokeItem): Promise<Song
     });
   }
 
-  const matchedMeta = metadataTracks.find(
-    (mt) => similarityScore(item.title, mt.trackName) >= 0.5,
-  );
-  const refDuration = matchedMeta?.trackTimeMillis
-    ? matchedMeta.trackTimeMillis / 1000
-    : playbacks[0].seconds;
-
-  const sortedPlaybacks = [...playbacks].sort(
-    (a, b) => Math.abs(a.seconds - refDuration) - Math.abs(b.seconds - refDuration),
-  );
-  const primaryPlayback = sortedPlaybacks[0];
-
-  const rankedLrc = rankLrcRecords(
-    lrcRecords,
-    primaryPlayback.seconds,
+  // Stage 3: Joint (Playback x LRC) Pair Optimization!
+  const paired = selectBestPlaybackAndLyricPair(
+    playbacks,
+    allLrcRecords,
     item.title,
     shortArtist,
+    studioRefDuration,
+    override,
   );
-  // Only accept LRCLIB records that actually matched the requested song!
-  const verifiedRanked = rankedLrc.filter((r) => r.score >= 0);
-  const bestLrc = verifiedRanked[0] ?? rankedLrc[0];
-  const lyricCandidates = buildDistinctLyricCandidates(
-    verifiedRanked.length > 0 ? verifiedRanked : rankedLrc,
+
+  const primaryPlayback = paired.primaryPlayback;
+  const bestLrc = paired.bestLrc;
+  const fullDuration = Math.max(
+    65,
+    Math.round(primaryPlayback.seconds || studioRefDuration || 210),
   );
-  const fullDuration = Math.max(65, Math.round(primaryPlayback.seconds || refDuration || 210));
 
   const coverUrl =
     matchedMeta?.artworkUrl100?.replace('100x100bb', '300x300bb') ??
     primaryPlayback.thumbnail;
+
+  // Reject clearly wrong-song LRCs rather than showing unrelated or scrambled lyrics
+  const usableSyncedLyrics =
+    override?.customSyncedLyrics ??
+    (bestLrc && bestLrc.score >= -15 ? bestLrc.rec.syncedLyrics ?? null : null);
 
   const entry: OnlineCatalogEntry = {
     id: item.id,
@@ -836,15 +1393,23 @@ export async function loadSongFromTop200Item(item: TopKaraokeItem): Promise<Song
     artist: item.artist,
     genre: item.genre,
     duration: fullDuration,
-    syncedLyrics: bestLrc?.rec.syncedLyrics ?? null,
+    syncedLyrics: usableSyncedLyrics,
     plainLyrics: bestLrc?.rec.plainLyrics ?? null,
-    hasSyncedLyrics: Boolean(bestLrc?.rec.syncedLyrics),
+    hasSyncedLyrics: Boolean(usableSyncedLyrics),
     firstLyricSec: bestLrc ? Math.round(bestLrc.firstSec) : undefined,
     audioMode: 'youtube_playback',
     coverUrl,
     youtubeVideoId: primaryPlayback.videoId,
-    playbackCandidates: sortedPlaybacks,
-    lyricCandidates,
+    playbackCandidates: paired.orderedPlaybacks,
+    lyricCandidates: paired.lyricCandidates,
+    selectedLrcId: bestLrc?.rec.id,
+    lrcAlbumName: bestLrc?.rec.albumName,
+    lrcDurationSec: bestLrc?.rec.duration ? Math.round(bestLrc.rec.duration) : undefined,
+    syncConfidence: paired.syncConfidence,
+    syncDurationDiffSec: paired.syncDurationDiffSec,
+    syncOverrideApplied: Boolean(override),
+    syncOverrideNote: override?.note,
+    defaultLyricDelaySec: override?.lyricDelaySec,
   };
 
   return onlineEntryToSong(entry, {
@@ -884,6 +1449,8 @@ export async function searchSyncedLrcCandidates(
       firstLyricSec: item.firstSec,
       syncedLyrics: item.rec.syncedLyrics ?? '',
       score: item.score,
+      isLive: item.isLive,
+      outOfOrderCount: item.quality.outOfOrderCount,
     });
 
     if (unique.length >= 6) break;

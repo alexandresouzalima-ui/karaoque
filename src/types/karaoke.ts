@@ -6,12 +6,25 @@ export type SongSource = 'demo' | 'imported' | 'online';
 
 export type OnlineAudioMode = 'youtube_playback' | 'full' | 'synth';
 
+export type SyncConfidence = 'verified' | 'high' | 'medium' | 'low';
+
+export type SyncIssueType =
+  | 'lyrics_early'
+  | 'lyrics_late'
+  | 'lyrics_out_of_order'
+  | 'wrong_lyrics'
+  | 'wrong_playback';
+
 export interface PlaybackCandidate {
   videoId: string;
   title: string;
   author: string;
   seconds: number;
   thumbnail?: string;
+  score?: number;
+  isOfficial?: boolean;
+  isLive?: boolean;
+  hasLyricsOverlay?: boolean;
 }
 
 export interface LyricCandidate {
@@ -21,6 +34,9 @@ export interface LyricCandidate {
   firstLyricSec: number;
   duration: number | null;
   syncedLyrics: string;
+  isLive?: boolean;
+  qualityScore?: number;
+  outOfOrderCount?: number;
 }
 
 export interface MelodyNote {
@@ -80,6 +96,61 @@ export interface Song {
   playbackCandidates?: PlaybackCandidate[];
   /** Alternative synced LRC lyric versions from LRCLIB so user can verify/switch before singing */
   lyricCandidates?: LyricCandidate[];
+  /** Metadata about the active synced lyrics & automatic pairing quality */
+  selectedLrcId?: number;
+  lrcAlbumName?: string;
+  lrcDurationSec?: number;
+  syncConfidence?: SyncConfidence;
+  syncDurationDiffSec?: number;
+  syncOverrideApplied?: boolean;
+  syncOverrideNote?: string;
+  defaultLyricDelaySec?: number;
+}
+
+export interface SyncReportPayload {
+  songId: string;
+  songTitle: string;
+  songArtist: string;
+  songGenre: string;
+  songSource: SongSource;
+  issueType: SyncIssueType;
+  comment?: string;
+  suggestedDelaySec?: number | null;
+  reportedAtPlaybackSec?: number | null;
+  youtubeVideoId?: string | null;
+  playbackTitle?: string | null;
+  playbackAuthor?: string | null;
+  playbackDurationSec?: number | null;
+  lrcId?: number | null;
+  lrcAlbumName?: string | null;
+  lrcDurationSec?: number | null;
+  firstLyricSec?: number | null;
+  lyricsCount?: number;
+  syncConfidence?: SyncConfidence | null;
+  syncDurationDiffSec?: number | null;
+  reporterName?: string;
+}
+
+export interface ReportedSongWatch {
+  songId: string;
+  songKey: string;
+  songTitle: string;
+  songArtist: string;
+  issueType: SyncIssueType;
+  issueNumber?: number;
+  reportedAt: number;
+}
+
+export interface SyncFixNotification {
+  id: string;
+  songId: string;
+  songKey: string;
+  songTitle: string;
+  songArtist: string;
+  note?: string;
+  issueNumber?: number;
+  updatedAt?: string;
+  isPersonalReport: boolean;
 }
 
 export interface SessionConfig {

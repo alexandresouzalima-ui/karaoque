@@ -12,6 +12,10 @@
       "destination": "/api/playback-search"
     },
     {
+      "source": "/api/sync-report",
+      "destination": "/api/sync-report"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

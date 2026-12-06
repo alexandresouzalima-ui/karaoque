@@ -3,11 +3,23 @@ import { ListMusic, Mic2, Play } from 'lucide-react';
 import {
   PlaybackDefaults,
   RankingEntry,
+  ReportedSongWatch,
   SessionConfig,
   Song,
   SongResult,
+  SyncFixNotification,
 } from './types/karaoke';
 import { DEMO_SONGS } from './data/demoSongs';
+import { KARAOKE_CATALOG_1000 } from './data/top200Karaoke';
+import {
+  normalizeOverrideKey,
+  SONG_SYNC_OVERRIDES,
+} from './data/songSyncOverrides';
+import {
+  loadSongFromTop200Item,
+  onlineEntryToSong,
+  searchOnlineCatalog,
+} from './services/musicDatabase';
 import { getScoreRank } from './audio/scoringEngine';
 import {
   checkMicrophonePermission,
@@ -16,19 +28,24 @@ import {
 import { preloadYouTubeIframeApi } from './audio/youtubePlayer';
 import {
   loadBestScores,
+  loadDismissedNotificationIds,
   loadFavoriteIds,
   loadLyricDelays,
   loadPlayCounts,
   loadPlaybackDefaults,
   loadRanking,
+  loadReportedSongs,
   loadSavedOnlineSongs,
   saveBestScores,
+  saveDismissedNotificationIds,
   saveFavoriteIds,
   saveLyricDelays,
   saveOnlineSongs,
   savePlaybackDefaults,
   savePlayCounts,
   saveRanking,
+  saveReportedSongs,
+  SYNC_REPORTS_UPDATED_EVENT,
 } from './utils/storage';
 import { Header } from './components/Header';
 import { SongGallery } from './components/SongGallery';
@@ -52,6 +69,11 @@ export function App() {
   const [ranking, setRanking] = useState<RankingEntry[]>(loadRanking);
   const [lyricDelays, setLyricDelays] = useState<Record<string, number>>(loadLyricDelays);
   const [playbackDefaults, setPlaybackDefaults] = useState<PlaybackDefaults>(loadPlaybackDefaults);
+  const [reportedSongs, setReportedSongs] = useState<ReportedSongWatch[]>(loadReportedSongs);
+  const [dismissedNotifIds, setDismissedNotifIds] = useState<string[]>(
+    loadDismissedNotificationIds,
+  );
+  const [loadingNotifId, setLoadingNotifId] = useState<string | null>(null);
 
   const [view, setView] = useState<AppView>('gallery');
   const [setupSong, setSetupSong] = useState<Song | null>(null);
@@ -81,6 +103,86 @@ export function App() {
   useEffect(() => saveOnlineSongs(savedOnlineSongs), [savedOnlineSongs]);
   useEffect(() => saveLyricDelays(lyricDelays), [lyricDelays]);
   useEffect(() => savePlaybackDefaults(playbackDefaults), [playbackDefaults]);
+  useEffect(() => saveReportedSongs(reportedSongs), [reportedSongs]);
+  useEffect(() => saveDismissedNotificationIds(dismissedNotifIds), [dismissedNotifIds]);
+
+  // Stay synced whenever SyncReportModal registers a newly reported song anywhere in the app
+  useEffect(() => {
+    const onReportsUpdated = () => setReportedSongs(loadReportedSongs());
+    window.addEventListener(SYNC_REPORTS_UPDATED_EVENT, onReportsUpdated);
+    return () => window.removeEventListener(SYNC_REPORTS_UPDATED_EVENT, onReportsUpdated);
+  }, []);
+
+  // Build active "ready to sing" notifications from verified overrides + user's reported songs
+  const { syncNotifications, pendingSyncReports } = useMemo(() => {
+    const dismissedSet = new Set(dismissedNotifIds);
+    const catalogByKey = new Map(
+      KARAOKE_CATALOG_1000.map((item) => [normalizeOverrideKey(item.title, item.artist), item]),
+    );
+    const catalogById = new Map(KARAOKE_CATALOG_1000.map((item) => [item.id, item]));
+    const reportedByKey = new Map(reportedSongs.map((r) => [r.songKey, r]));
+    const reportedById = new Map(reportedSongs.map((r) => [r.songId, r]));
+
+    const ready: SyncFixNotification[] = [];
+    const fixedKeys = new Set<string>();
+    const fixedIds = new Set<string>();
+
+    for (const [overrideKey, override] of Object.entries(SONG_SYNC_OVERRIDES)) {
+      if (!override) continue;
+      const personalMatch = reportedByKey.get(overrideKey) ?? reportedById.get(overrideKey);
+      const catalogMatch = catalogByKey.get(overrideKey) ?? catalogById.get(overrideKey);
+      const canonicalKey = catalogMatch
+        ? normalizeOverrideKey(catalogMatch.title, catalogMatch.artist)
+        : personalMatch?.songKey ?? overrideKey;
+
+      fixedKeys.add(canonicalKey);
+      fixedKeys.add(overrideKey);
+      if (catalogMatch) fixedIds.add(catalogMatch.id);
+      if (personalMatch) fixedIds.add(personalMatch.songId);
+
+      // Show notification if user reported this song OR if it's a verified fix
+      if (!personalMatch && !override.verified) continue;
+
+      const notifId = `${overrideKey}::${override.updatedAt ?? override.issueNumber ?? 'v1'}`;
+      if (dismissedSet.has(notifId)) continue;
+
+      const parts = overrideKey.split('::');
+      const fallbackTitle = parts[0]
+        ? parts[0].replace(/\b\w/g, (ch) => ch.toUpperCase())
+        : 'Música corrigida';
+      const fallbackArtist = parts[1]
+        ? parts[1].replace(/\b\w/g, (ch) => ch.toUpperCase())
+        : 'Catálogo KaraOque?';
+
+      ready.push({
+        id: notifId,
+        songId: personalMatch?.songId ?? catalogMatch?.id ?? overrideKey,
+        songKey: canonicalKey,
+        songTitle:
+          personalMatch?.songTitle ?? override.songTitle ?? catalogMatch?.title ?? fallbackTitle,
+        songArtist:
+          personalMatch?.songArtist ?? override.songArtist ?? catalogMatch?.artist ?? fallbackArtist,
+        note: override.note,
+        issueNumber: override.issueNumber ?? personalMatch?.issueNumber,
+        updatedAt: override.updatedAt,
+        isPersonalReport: Boolean(personalMatch),
+      });
+    }
+
+    // Prioritize songs reported by this user first, then newest fixes
+    ready.sort((a, b) => {
+      if (a.isPersonalReport !== b.isPersonalReport) {
+        return a.isPersonalReport ? -1 : 1;
+      }
+      return (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '');
+    });
+
+    const pending = reportedSongs.filter(
+      (rep) => !fixedKeys.has(rep.songKey) && !fixedIds.has(rep.songId),
+    );
+
+    return { syncNotifications: ready, pendingSyncReports: pending };
+  }, [dismissedNotifIds, reportedSongs]);
 
   // Keep warm mic stream synced with user's default setting
   useEffect(() => {
@@ -228,6 +330,60 @@ export function App() {
     setPlaybackDefaults((prev) => ({ ...prev, micDeviceId: deviceId }));
   }, []);
 
+  const handleDismissSyncNotification = useCallback((id: string) => {
+    setDismissedNotifIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }, []);
+
+  const handleDismissAllSyncNotifications = useCallback(() => {
+    setDismissedNotifIds((prev) => {
+      const next = new Set(prev);
+      for (const n of syncNotifications) next.add(n.id);
+      return [...next];
+    });
+  }, [syncNotifications]);
+
+  const handleRemovePendingReport = useCallback((songKey: string) => {
+    setReportedSongs((prev) => prev.filter((r) => r.songKey !== songKey));
+  }, []);
+
+  const handleSingFixedSong = useCallback(async (notif: SyncFixNotification) => {
+    setLoadingNotifId(notif.id);
+    try {
+      // Clear any stale local delay or cached pre-fix version so the corrected sync applies cleanly
+      setLyricDelays((prev) => {
+        if (!(notif.songId in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[notif.songId];
+        return copy;
+      });
+      setSavedOnlineSongs((prev) => prev.filter((s) => s.id !== notif.songId));
+
+      const catalogItem =
+        KARAOKE_CATALOG_1000.find((item) => item.id === notif.songId) ??
+        KARAOKE_CATALOG_1000.find(
+          (item) => normalizeOverrideKey(item.title, item.artist) === notif.songKey,
+        );
+
+      let loadedSong: Song | null = null;
+      if (catalogItem) {
+        loadedSong = await loadSongFromTop200Item(catalogItem);
+      } else {
+        const results = await searchOnlineCatalog(`${notif.songTitle} ${notif.songArtist}`);
+        if (results.length > 0) {
+          loadedSong = onlineEntryToSong(results[0]);
+        }
+      }
+
+      if (loadedSong) {
+        setSetupInitialShift(undefined);
+        setSetupSong(loadedSong);
+        setView('gallery');
+      }
+    } finally {
+      setLoadingNotifId(null);
+    }
+  }, []);
+
   // Mobile Bottom Nav 3-tab routing: Lista | 🎤 Cantar (centro) | Áudio & Config (direita)
   const activeMobileTab: MobileTab =
     view === 'settings'
@@ -274,6 +430,13 @@ export function App() {
           rankingCount={ranking.length}
           micVerified={micVerified}
           showImportButton={view === 'gallery'}
+          syncNotifications={syncNotifications}
+          pendingSyncReports={pendingSyncReports}
+          loadingNotificationId={loadingNotifId}
+          onDismissSyncNotification={handleDismissSyncNotification}
+          onDismissAllSyncNotifications={handleDismissAllSyncNotifications}
+          onRemovePendingReport={handleRemovePendingReport}
+          onSingFixedSong={(notif) => void handleSingFixedSong(notif)}
         />
       )}
 
@@ -329,7 +492,9 @@ export function App() {
         <KaraokeStage
           key={`${activeSession.song.id}-${activeSession.semitoneShift}-${stageLaunchId}`}
           config={activeSession}
-          initialLyricDelay={lyricDelays[activeSession.song.id] ?? 0}
+          initialLyricDelay={
+            lyricDelays[activeSession.song.id] ?? activeSession.song.defaultLyricDelaySec ?? 0
+          }
           onSaveLyricDelay={handleSaveLyricDelay}
           onMicApproved={handleMicVerified}
           onExit={handleGoHome}
@@ -376,7 +541,7 @@ export function App() {
           initialShift={setupInitialShift}
           selectedMicDeviceId={playbackDefaults.micDeviceId}
           playbackDefaults={playbackDefaults}
-          lyricDelaySec={lyricDelays[setupSong.id] ?? 0}
+          lyricDelaySec={lyricDelays[setupSong.id] ?? setupSong.defaultLyricDelaySec ?? 0}
           onChangeLyricDelay={(delay) => handleSaveLyricDelay(setupSong.id, delay)}
           onOpenFullMicTest={() => setMicTestOpen(true)}
           onClose={() => setSetupSong(null)}

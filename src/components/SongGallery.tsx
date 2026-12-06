@@ -53,6 +53,22 @@ type OnlineSortMode = 'title' | 'artist';
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
+const SEARCH_ALIASES: Record<string, string> = {
+  cbjr: 'charlie brown jr',
+  katsay: 'katseye',
+  katsey: 'katseye',
+  kpop: 'k-pop',
+};
+
+function normalizeSearchQuery(raw: string): string {
+  const clean = raw
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return SEARCH_ALIASES[clean] ?? clean;
+}
+
 function firstLetterOf(text: string): string {
   const norm = text
     .trim()
@@ -100,7 +116,7 @@ export function SongGallery({
   }, []);
 
   const sortedCatalog = useMemo(() => {
-    const q = onlineQuery.trim().toLowerCase();
+    const q = normalizeSearchQuery(onlineQuery);
     const filtered = KARAOKE_CATALOG_1000.filter((item) => {
       if (selectedStyle !== 'Todos' && item.genre !== selectedStyle) return false;
       if (selectedLetter !== 'ALL') {
@@ -108,11 +124,19 @@ export function SongGallery({
         if (firstLetterOf(keyStr) !== selectedLetter) return false;
       }
       if (!q) return true;
-      return (
-        item.title.toLowerCase().includes(q) ||
-        item.artist.toLowerCase().includes(q) ||
-        item.genre.toLowerCase().includes(q)
-      );
+      const normTitle = item.title
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      const normArtist = item.artist
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      const normGenre = item.genre
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      return normTitle.includes(q) || normArtist.includes(q) || normGenre.includes(q);
     });
 
     return [...filtered].sort((a, b) => {
@@ -229,8 +253,8 @@ export function SongGallery({
             Vire as 5 cadeiras e busque a <span className="gradient-text">nota de 0 a 100</span>
           </h1>
           <p className="hero-desc">
-            Explore <strong>1.000 músicas de karaokê</strong> com filtro por estilo (Gospel anos 80
-            a hoje, Sertanejo, Pagode, Rock, Clássicos 90/2000 e MPB), playbacks de estúdio reais e
+            Explore <strong>{KARAOKE_CATALOG_1000.length.toLocaleString('pt-BR')} músicas de karaokê</strong> com filtro por estilo (Gospel anos 80
+            a hoje, Sertanejo, Pagode, Rock, K-Pop, Clássicos 90/2000 e MPB), playbacks de estúdio reais e
             5 jurados dançando no palco!
           </p>
           <div className="hero-features">
@@ -246,7 +270,7 @@ export function SongGallery({
               onClick={() => setTab('online')}
             >
               <Globe size={15} />
-              <span>Explorar 1.000 Músicas</span>
+              <span>Explorar {KARAOKE_CATALOG_1000.length.toLocaleString('pt-BR')} Músicas</span>
             </button>
             <div className="hero-chip">
               <Sliders size={15} />
@@ -418,7 +442,7 @@ export function SongGallery({
                 <Search size={18} />
                 <input
                   type="text"
-                  placeholder="Filtrar nas 1.000 músicas ou clicar em Buscar Online para pesquisar outra faixa..."
+                  placeholder={`Filtrar nas ${KARAOKE_CATALOG_1000.length.toLocaleString('pt-BR')} músicas (ex.: KATSEYE, ILLIT, CBJR) ou clicar em Buscar Online...`}
                   value={onlineQuery}
                   onChange={(e) => {
                     setOnlineQuery(e.target.value);

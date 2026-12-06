@@ -2,11 +2,46 @@ import { defineConfig, Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 // @ts-expect-error ESM shared helper without .d.ts
 import { searchStudioPlaybackCandidates } from './server/playbackSearch.mjs';
+// @ts-expect-error ESM shared helper without .d.ts
+import { submitSyncReport } from './server/syncReport.mjs';
 
 function studioPlaybackPlugin(): Plugin {
   return {
     name: 'karaoque-studio-playback-api',
     configureServer(server) {
+      server.middlewares.use('/api/sync-report', async (req, res) => {
+        try {
+          if (req.method === 'OPTIONS') {
+            res.statusCode = 204;
+            res.end();
+            return;
+          }
+          if (req.method !== 'POST') {
+            res.statusCode = 405;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ ok: false, error: 'Use POST.' }));
+            return;
+          }
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) {
+            chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+          }
+          const raw = Buffer.concat(chunks).toString('utf8').trim();
+          const payload = raw ? JSON.parse(raw) : {};
+          const result = await submitSyncReport(payload, {
+            clientIp: req.socket?.remoteAddress || 'localhost',
+          });
+          res.statusCode = result.status;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify(result.body));
+        } catch (err) {
+          console.error('[sync-report] error:', err);
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ ok: false, error: 'Erro interno ao enviar alerta.' }));
+        }
+      });
+
       server.middlewares.use('/api/playback-search', async (req, res) => {
         try {
           const url = new URL(req.url ?? '', 'http://localhost');

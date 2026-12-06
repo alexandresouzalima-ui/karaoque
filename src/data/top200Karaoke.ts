@@ -5,6 +5,7 @@ import { PAGODE_SAMBA_SONGS } from './catalog/pagodeSamba';
 import { ROCK_SONGS } from './catalog/rock';
 import { CLASSICOS_90_2000_SONGS } from './catalog/classicos90e2000';
 import { MPB_FORRO_POP_SONGS } from './catalog/mpbForroPop';
+import { KPOP_SONGS } from './catalog/kpop';
 
 export interface TopKaraokeItem {
   id: string;
@@ -25,6 +26,7 @@ export const MUSIC_STYLE_FILTERS = [
   'Anos 90 & 2000',
   'MPB & Românticas',
   'Forró & Pop',
+  'K-Pop',
 ] as const;
 
 export type MusicStyleFilter = (typeof MUSIC_STYLE_FILTERS)[number];
@@ -45,6 +47,7 @@ const ALL_RAW_SEEDS: CatalogSeedRow[] = [
   ...ROCK_SONGS,
   ...CLASSICOS_90_2000_SONGS,
   ...MPB_FORRO_POP_SONGS,
+  ...KPOP_SONGS,
 ];
 
 function buildUniqueCatalog(rows: CatalogSeedRow[]): TopKaraokeItem[] {
@@ -65,7 +68,6 @@ function buildUniqueCatalog(rows: CatalogSeedRow[]): TopKaraokeItem[] {
       baseKeyIndex,
       mode,
     });
-    if (items.length >= 1000) break;
   }
   return items;
 }

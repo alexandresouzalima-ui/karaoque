@@ -3,4 +3,6 @@ dist
 .vercel
 .DS_Store
 *.local
+.sync-reports.local.jsonl
+.tmp-auto-sync
 .env*
