@@ -74,7 +74,7 @@ function analyzeLrcQuality(rawText, expectedDurationSec) {
   }
 
   if (timestamps.length < 6) {
-    return { score: -80, outOfOrderCount: 99, lineCount: timestamps.length, isReliable: false, firstSec: 0 };
+    return { score: -80, outOfOrderCount: 99, lineCount: timestamps.length, isReliable: false, firstSec: 0, lastSec: 0 };
   }
 
   timestamps.sort((a, b) => a - b);
@@ -100,18 +100,63 @@ function analyzeLrcQuality(rawText, expectedDurationSec) {
   let covOk = true;
   if (expectedDurationSec && expectedDurationSec >= 60) {
     const cov = lastSec / expectedDurationSec;
-    if (cov >= 0.68 && cov <= 1.03) score += 22;
-    else if (cov < 0.5) {
+    const trailingGap = expectedDurationSec - lastSec;
+    if (lastSec > expectedDurationSec + 16) {
       score -= 48;
       covOk = false;
-    } else if (lastSec > expectedDurationSec + 16) {
+    } else if (trailingGap > 75 && cov < 0.78) {
+      score -= 52;
+      covOk = false;
+    } else if (cov < 0.5) {
       score -= 48;
       covOk = false;
+    } else if (cov >= 0.72 && cov <= 1.03 && trailingGap <= 65) {
+      score += 22;
+    } else if (cov >= 0.55) {
+      score += 4;
     }
   }
 
   const isReliable = timestamps.length >= 8 && outOfOrderCount <= 1 && dupRatio <= 0.15 && covOk;
-  return { score, outOfOrderCount, lineCount: timestamps.length, isReliable, firstSec };
+  return { score, outOfOrderCount, lineCount: timestamps.length, isReliable, firstSec, lastSec };
+}
+
+async function checkYouTubeEmbeddable(videoId) {
+  if (!videoId) return false;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        context: { client: { clientName: 'ANDROID', clientVersion: '20.10.38', hl: 'pt', gl: 'BR' } },
+        videoId,
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = await res.json();
+      const ps = data?.playabilityStatus;
+      if (ps?.status === 'OK' && ps?.playableInEmbed !== false) {
+        return true;
+      }
+      if (ps?.status === 'ERROR' || ps?.playableInEmbed === false) {
+        return false;
+      }
+    }
+  } catch {
+    // Fallback to oEmbed below
+  }
+  try {
+    const oe = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
+    );
+    return oe.ok;
+  } catch {
+    return true;
+  }
 }
 
 async function safeFetchJson(url, headers = {}) {
@@ -245,49 +290,96 @@ async function evaluateAndProposeFix(reports, issueNumber) {
 
   const shortArtist = (songArtist.split('&')[0] ?? songArtist).split('/')[0]?.trim() ?? songArtist;
   const itunesDur = await fetchStudioMetadataDuration(songTitle, shortArtist);
-  const [lrcRecords, playbacks] = await Promise.all([
-    fetchLrcCandidates(songTitle, shortArtist, itunesDur ?? latest.lrcDurationSec ?? latest.playbackDurationSec),
-    searchStudioPlaybackCandidates(songTitle, shortArtist, itunesDur ?? latest.lrcDurationSec),
-  ]);
+  const lrcRecords = await fetchLrcCandidates(
+    songTitle,
+    shortArtist,
+    itunesDur ?? latest.lrcDurationSec ?? latest.playbackDurationSec,
+  );
 
   const rankedLrcs = lrcRecords
     .map((rec) => {
-      const quality = analyzeLrcQuality(rec.syncedLyrics, itunesDur ?? rec.duration);
+      const ownDur = rec.duration && rec.duration >= 60 ? rec.duration : itunesDur;
+      const quality = analyzeLrcQuality(rec.syncedLyrics, ownDur);
+      const selfInconsistent =
+        rec.duration &&
+        rec.duration >= 60 &&
+        rec.duration - quality.lastSec > 75 &&
+        quality.lastSec / rec.duration < 0.78;
+      const effectiveQuality = selfInconsistent
+        ? { ...quality, score: quality.score - 35, isReliable: false }
+        : quality;
       const isLive = LIVE_REGEX.test(`${rec.trackName} ${rec.albumName ?? ''}`);
       const titleSim = similarityScore(songTitle, rec.trackName.replace(/\(.*?\)/g, ''));
       const artistSim = similarityScore(shortArtist, rec.artistName);
-      let score = quality.score;
+      let score = effectiveQuality.score;
       if (titleSim >= 0.85) score += 38;
       else if (titleSim >= 0.65) score += 20;
       else score -= 70;
       if (artistSim >= 0.65) score += 28;
       else if (artistSim >= 0.35) score += 12;
       else score -= 45;
-      if (!targetWantsLive) score += isLive ? -24 : 12;
+      if (!targetWantsLive) score += isLive ? -14 : 12;
       if (badLrcIds.has(rec.id)) score -= 120;
-      return { rec, quality, isLive, score };
+      return { rec, quality: effectiveQuality, isLive, score };
     })
     .filter((x) => x.quality.lineCount >= 6)
     .sort((a, b) => b.score - a.score);
 
+  const reliableLrcs = rankedLrcs.filter((r) => r.quality.isReliable && r.score >= 10);
+  const onlyLiveOfficialRelease =
+    reliableLrcs.length > 0 && reliableLrcs.every((r) => r.isLive);
+
+  // Collect up to 2 distinct reference durations (e.g., real album LRC duration + iTunes/reported duration)
+  // so playbacks for the genuine studio/album arrangement are never filtered out!
+  const refDurationBuckets = [];
+  const addBucket = (sec) => {
+    if (!Number.isFinite(sec) || sec < 60) return;
+    if (!refDurationBuckets.some((existing) => Math.abs(existing - sec) <= 18)) {
+      refDurationBuckets.push(Math.round(sec));
+    }
+  };
+  if (reliableLrcs[0]?.rec.duration) addBucket(reliableLrcs[0].rec.duration);
+  addBucket(itunesDur);
+  addBucket(latest.lrcDurationSec);
+  if (refDurationBuckets.length === 0) addBucket(latest.playbackDurationSec);
+
+  const playbackLists = await Promise.all(
+    refDurationBuckets.slice(0, 2).map((dur) => searchStudioPlaybackCandidates(songTitle, shortArtist, dur)),
+  );
+  const playbacksById = new Map();
+  for (const list of playbackLists) {
+    for (const pb of list) {
+      const prev = playbacksById.get(pb.videoId);
+      if (!prev || (pb.score ?? 0) > (prev.score ?? 0)) {
+        playbacksById.set(pb.videoId, pb);
+      }
+    }
+  }
+  const playbacks = [...playbacksById.values()];
+
   const scoredPairs = [];
   for (const pb of playbacks) {
     const pbPenalty = badVideoIds.has(pb.videoId) ? -140 : 0;
-    for (const lrc of rankedLrcs.slice(0, 8)) {
+    for (const lrc of rankedLrcs.slice(0, 10)) {
       const durDiff = lrc.rec.duration ? Math.abs(pb.seconds - lrc.rec.duration) : null;
-      const liveMismatch = Boolean(pb.isLive) !== lrc.isLive;
+      const rawLiveMismatch = Boolean(pb.isLive) !== lrc.isLive;
+      const liveMismatch = rawLiveMismatch && !(onlyLiveOfficialRelease && lrc.isLive && !pb.isLive);
+      const isExactReportedPair =
+        pb.videoId === latest.youtubeVideoId && lrc.rec.id === Number(latest.lrcId);
       let pairScore = (pb.score ?? 0) * 0.85 + pbPenalty + lrc.score;
+      if (isExactReportedPair) pairScore -= 60;
       if (durDiff !== null) {
         if (durDiff <= 2) pairScore += 76;
         else if (durDiff <= 4) pairScore += 56;
-        else if (durDiff <= 7) pairScore += 34;
-        else if (durDiff <= 12) pairScore += 10;
+        else if (durDiff <= 8) pairScore += 38;
+        else if (durDiff <= 12) pairScore += 14;
         else if (durDiff > 20) pairScore -= 55;
       }
       if (liveMismatch) pairScore -= 78;
       else if (!pb.isLive && !lrc.isLive) pairScore += 28;
-      if (lrc.quality.isReliable) pairScore += 22;
-      else pairScore -= 42;
+      else if (onlyLiveOfficialRelease && lrc.isLive && !pb.isLive) pairScore += 18;
+      if (lrc.quality.isReliable) pairScore += 24;
+      else pairScore -= 50;
       if (pb.isOfficial && durDiff !== null && durDiff <= 5 && !liveMismatch) pairScore += 32;
 
       scoredPairs.push({ pb, lrc, durDiff, liveMismatch, pairScore });
@@ -351,8 +443,8 @@ async function evaluateAndProposeFix(reports, issueNumber) {
     }
   }
 
-  // Case 2: Found a clean, reliable replacement (playback, lrc) pair!
-  const bestAlternative = scoredPairs.find(
+  // Case 2: Found a clean, reliable, embeddable replacement (playback, lrc) pair!
+  const candidateAlternatives = scoredPairs.filter(
     (p) =>
       !badVideoIds.has(p.pb.videoId) &&
       !badLrcIds.has(p.lrc.rec.id) &&
@@ -362,22 +454,42 @@ async function evaluateAndProposeFix(reports, issueNumber) {
       (p.pb.videoId !== latest.youtubeVideoId || p.lrc.rec.id !== Number(latest.lrcId)),
   );
 
+  let bestAlternative = null;
+  for (const cand of candidateAlternatives.slice(0, 5)) {
+    const embedOk = await checkYouTubeEmbeddable(cand.pb.videoId);
+    if (embedOk) {
+      bestAlternative = cand;
+      break;
+    }
+  }
+
   if (bestAlternative) {
     const roundedDiff =
       bestAlternative.durDiff !== null ? Math.round(bestAlternative.durDiff) : null;
+    const lrcDur = bestAlternative.lrc.rec.duration ? Math.round(bestAlternative.lrc.rec.duration) : null;
+    const isShortOutroExcess =
+      lrcDur !== null &&
+      bestAlternative.pb.seconds >= lrcDur &&
+      bestAlternative.pb.seconds - lrcDur <= 10 &&
+      bestAlternative.lrc.quality.lastSec <= bestAlternative.pb.seconds - 5;
+
     const autoMergeEligible =
       bestAlternative.lrc.quality.isReliable &&
       bestAlternative.lrc.quality.outOfOrderCount === 0 &&
       !bestAlternative.liveMismatch &&
-      roundedDiff !== null &&
-      roundedDiff <= 3;
+      ((roundedDiff !== null && roundedDiff <= 4) || isShortOutroExcess);
+
+    const mergeReason =
+      roundedDiff !== null && roundedDiff <= 4
+        ? `Alta confiança: duração compatível (Δ${roundedDiff}s), zero versos fora de ordem e playback embeddable verificado`
+        : isShortOutroExcess
+          ? `Alta confiança: letra completa sincronizada com playback embeddable (apenas +${bestAlternative.pb.seconds - lrcDur}s de encerramento no final) e zero versos fora de ordem`
+          : `Diferença de duração (Δ${roundedDiff ?? '?'}s) — requer revisão rápida no PR`;
 
     return {
       canPropose: true,
       autoMergeEligible,
-      autoMergeReason: autoMergeEligible
-        ? `Alta confiança: duração idêntica (Δ${roundedDiff}s), zero versos fora de ordem e paridade estúdio/ao vivo`
-        : `Diferença de duração (Δ${roundedDiff ?? '?'}s) — requer revisão rápida no PR`,
+      autoMergeReason: mergeReason,
       strategy: 'better_pair',
       songKey,
       songTitle,
@@ -399,7 +511,7 @@ async function evaluateAndProposeFix(reports, issueNumber) {
       diagnostics: {
         durDiff: roundedDiff,
         lrcAlbum: bestAlternative.lrc.rec.albumName || bestAlternative.lrc.rec.trackName,
-        lrcDuration: bestAlternative.lrc.rec.duration ? Math.round(bestAlternative.lrc.rec.duration) : null,
+        lrcDuration: lrcDur,
         alternativesCount: scoredPairs.length,
         reportsCount: reports.length,
       },

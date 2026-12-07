@@ -187,18 +187,25 @@ export function analyzeLrcQuality(
     score -= 24;
   }
 
-  // 4. Coverage against expected song duration
+  // 4. Coverage against expected song duration (also catches short-version LRC pasted onto extended track!)
   let coverageRatio: number | null = null;
+  let coverageOk = true;
   if (expectedDurationSec && expectedDurationSec >= 60) {
     coverageRatio = lastSec / expectedDurationSec;
-    if (coverageRatio >= 0.68 && coverageRatio <= 1.03) {
-      score += 22;
-    } else if (coverageRatio >= 0.55 && coverageRatio < 0.68) {
-      score += 4;
+    const trailingGapSec = expectedDurationSec - lastSec;
+    if (lastSec > expectedDurationSec + 16) {
+      score -= 48; // LRC extends well past playback (wrong version / live / extended)!
+      coverageOk = false;
+    } else if (trailingGapSec > 75 && coverageRatio < 0.78) {
+      score -= 52; // >75s of music left with zero lyrics (short album LRC pasted onto extended/clip duration!)
+      coverageOk = false;
     } else if (coverageRatio < 0.5) {
       score -= 48; // Truncated LRC!
-    } else if (lastSec > expectedDurationSec + 16) {
-      score -= 48; // LRC extends well past playback (wrong version / live / extended)!
+      coverageOk = false;
+    } else if (coverageRatio >= 0.72 && coverageRatio <= 1.03 && trailingGapSec <= 65) {
+      score += 22;
+    } else if (coverageRatio >= 0.55) {
+      score += 4;
     }
   }
 
@@ -207,7 +214,7 @@ export function analyzeLrcQuality(
     outOfOrderCount <= 1 &&
     maxBurst < 4 &&
     dupRatio <= 0.15 &&
-    (coverageRatio === null || (coverageRatio >= 0.52 && lastSec <= (expectedDurationSec ?? 9999) + 16));
+    coverageOk;
 
   return {
     score,

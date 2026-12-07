@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { searchStudioPlaybackCandidates } from './server/playbackSearch.mjs';
 import { submitSyncReport } from './server/syncReport.mjs';
+import { getLiveSyncOverrides } from './server/syncOverrides.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, 'dist');
@@ -48,6 +49,17 @@ const server = http.createServer(async (req, res) => {
       }
       const candidates = await searchStudioPlaybackCandidates(title, artist, refDuration);
       sendJson(res, 200, { candidates });
+      return;
+    }
+
+    if (reqUrl.pathname === '/api/sync-overrides') {
+      const data = await getLiveSyncOverrides();
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'public, max-age=15',
+      });
+      res.end(JSON.stringify(data));
       return;
     }
 

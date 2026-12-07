@@ -120,7 +120,7 @@ jobs:
           AUTO_MERGED: ${{ steps.pr.outputs.auto_merged }}
         run: |
           if [ "$AUTO_MERGED" = "true" ] && [ -n "$PR_URL" ]; then
-            printf "\n\n✅ **Auto-merge concluído na \`main\`:** %s\nA Vercel publicará automaticamente em ~1 minuto e o sino 🔔 avisará o usuário!\n" "$PR_URL" >> "$COMMENT_BODY_PATH"
+            printf "\n\n✅ **Auto-merge concluído na \`main\`:** %s\nO ajuste já entra no ar em segundos via \`/api/sync-overrides\` e o sino 🔔 avisará o usuário automaticamente!\n" "$PR_URL" >> "$COMMENT_BODY_PATH"
           elif [ -n "$PR_URL" ]; then
             printf "\n\n🔗 **Pull Request aguardando sua aprovação:** %s\nRevise o link acima e clique em **Merge** para publicar na Vercel.\n" "$PR_URL" >> "$COMMENT_BODY_PATH"
           fi

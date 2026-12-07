@@ -4,11 +4,27 @@ import react from '@vitejs/plugin-react';
 import { searchStudioPlaybackCandidates } from './server/playbackSearch.mjs';
 // @ts-expect-error ESM shared helper without .d.ts
 import { submitSyncReport } from './server/syncReport.mjs';
+// @ts-expect-error ESM shared helper without .d.ts
+import { getLiveSyncOverrides } from './server/syncOverrides.mjs';
 
 function studioPlaybackPlugin(): Plugin {
   return {
     name: 'karaoque-studio-playback-api',
     configureServer(server) {
+      server.middlewares.use('/api/sync-overrides', async (_req, res) => {
+        try {
+          const data = await getLiveSyncOverrides({ forceRefresh: true });
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(JSON.stringify(data));
+        } catch (err) {
+          console.error('[sync-overrides] error:', err);
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ overrides: {}, source: 'error' }));
+        }
+      });
+
       server.middlewares.use('/api/sync-report', async (req, res) => {
         try {
           if (req.method === 'OPTIONS') {

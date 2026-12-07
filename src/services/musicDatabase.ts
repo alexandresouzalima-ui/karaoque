@@ -442,10 +442,19 @@ function rankLrcRecords(
     .filter((r) => !r.instrumental && Boolean(r.syncedLyrics) && (r.duration ?? 180) >= 60)
     .map((rec) => {
       const quality = analyzeLrcQuality(rec.syncedLyrics ?? '', targetDurationSec ?? rec.duration);
+      const selfQuality =
+        rec.duration && rec.duration >= 60 && rec.duration !== (targetDurationSec ?? rec.duration)
+          ? analyzeLrcQuality(rec.syncedLyrics ?? '', rec.duration)
+          : quality;
+      const selfInconsistent =
+        rec.duration && rec.duration >= 60 && rec.duration - quality.lastSec > 75 && quality.lastSec / rec.duration < 0.78;
+      const effectiveQuality = selfInconsistent
+        ? { ...quality, score: Math.min(quality.score, selfQuality.score) - 35, isReliable: false }
+        : quality;
       return {
         rec,
-        quality,
-        firstSec: quality.firstSec,
+        quality: effectiveQuality,
+        firstSec: effectiveQuality.firstSec,
         firstLine: extractFirstLyricLineText(rec.syncedLyrics ?? ''),
         isLive: isLikelyLiveVersion(rec),
       };
@@ -581,9 +590,11 @@ function scorePlaybackLyricPair(
   pb: PlaybackCandidate,
   lrc: RankedLrcItem,
   targetWantsLive: boolean,
+  onlyLiveOfficialRelease = false,
 ): { pairScore: number; durDiff: number | null; liveMismatch: boolean } {
   const pbIsLive = isLikelyLivePlayback(pb);
-  const liveMismatch = pbIsLive !== lrc.isLive;
+  const rawLiveMismatch = pbIsLive !== lrc.isLive;
+  const liveMismatch = rawLiveMismatch && !(onlyLiveOfficialRelease && lrc.isLive && !pbIsLive);
   const durDiff =
     lrc.rec.duration && lrc.rec.duration >= 60
       ? Math.abs(pb.seconds - lrc.rec.duration)
@@ -728,10 +739,14 @@ function selectBestPlaybackAndLyricPair(
 
   const bestScorePerPlayback = new Map<string, number>();
 
+  const reliableLrcs = lrcPool.filter((l) => l.quality.isReliable);
+  const onlyLiveOfficialRelease =
+    reliableLrcs.length > 0 && reliableLrcs.every((l) => l.isLive);
+
   for (const pb of playbackPool) {
     let pbBest = -Infinity;
     for (const lrc of lrcPool) {
-      const evaluated = scorePlaybackLyricPair(pb, lrc, targetWantsLive);
+      const evaluated = scorePlaybackLyricPair(pb, lrc, targetWantsLive, onlyLiveOfficialRelease);
       if (evaluated.pairScore > pbBest) {
         pbBest = evaluated.pairScore;
       }

@@ -12,8 +12,11 @@ import {
 import { DEMO_SONGS } from './data/demoSongs';
 import { KARAOKE_CATALOG_1000 } from './data/top200Karaoke';
 import {
+  getActiveSyncOverrides,
   normalizeOverrideKey,
-  SONG_SYNC_OVERRIDES,
+  refreshLiveSyncOverrides,
+  SongSyncOverride,
+  SYNC_OVERRIDES_UPDATED_EVENT,
 } from './data/songSyncOverrides';
 import {
   loadSongFromTop200Item,
@@ -70,6 +73,9 @@ export function App() {
   const [lyricDelays, setLyricDelays] = useState<Record<string, number>>(loadLyricDelays);
   const [playbackDefaults, setPlaybackDefaults] = useState<PlaybackDefaults>(loadPlaybackDefaults);
   const [reportedSongs, setReportedSongs] = useState<ReportedSongWatch[]>(loadReportedSongs);
+  const [liveOverrides, setLiveOverrides] = useState<Record<string, SongSyncOverride>>(
+    getActiveSyncOverrides,
+  );
   const [dismissedNotifIds, setDismissedNotifIds] = useState<string[]>(
     loadDismissedNotificationIds,
   );
@@ -108,9 +114,29 @@ export function App() {
 
   // Stay synced whenever SyncReportModal registers a newly reported song anywhere in the app
   useEffect(() => {
-    const onReportsUpdated = () => setReportedSongs(loadReportedSongs());
+    let followUpTimer: number | null = null;
+    const onReportsUpdated = () => {
+      setReportedSongs(loadReportedSongs());
+      // Auto-sync GitHub Action typically finishes and auto-merges in ~18-25s; check right after!
+      if (followUpTimer !== null) window.clearTimeout(followUpTimer);
+      followUpTimer = window.setTimeout(() => {
+        void refreshLiveSyncOverrides();
+      }, 22000);
+    };
+    const onOverridesUpdated = () => setLiveOverrides({ ...getActiveSyncOverrides() });
+    const onFocus = () => void refreshLiveSyncOverrides();
+
     window.addEventListener(SYNC_REPORTS_UPDATED_EVENT, onReportsUpdated);
-    return () => window.removeEventListener(SYNC_REPORTS_UPDATED_EVENT, onReportsUpdated);
+    window.addEventListener(SYNC_OVERRIDES_UPDATED_EVENT, onOverridesUpdated);
+    window.addEventListener('focus', onFocus);
+    void refreshLiveSyncOverrides();
+
+    return () => {
+      if (followUpTimer !== null) window.clearTimeout(followUpTimer);
+      window.removeEventListener(SYNC_REPORTS_UPDATED_EVENT, onReportsUpdated);
+      window.removeEventListener(SYNC_OVERRIDES_UPDATED_EVENT, onOverridesUpdated);
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
   // Build active "ready to sing" notifications from verified overrides + user's reported songs
@@ -127,7 +153,7 @@ export function App() {
     const fixedKeys = new Set<string>();
     const fixedIds = new Set<string>();
 
-    for (const [overrideKey, override] of Object.entries(SONG_SYNC_OVERRIDES)) {
+    for (const [overrideKey, override] of Object.entries(liveOverrides)) {
       if (!override) continue;
       const personalMatch = reportedByKey.get(overrideKey) ?? reportedById.get(overrideKey);
       const catalogMatch = catalogByKey.get(overrideKey) ?? catalogById.get(overrideKey);
@@ -182,7 +208,16 @@ export function App() {
     );
 
     return { syncNotifications: ready, pendingSyncReports: pending };
-  }, [dismissedNotifIds, reportedSongs]);
+  }, [dismissedNotifIds, liveOverrides, reportedSongs]);
+
+  // While the user has pending sync reports, poll /api/sync-overrides every 20s for instant 🔔 delivery
+  useEffect(() => {
+    if (pendingSyncReports.length === 0) return;
+    const id = window.setInterval(() => {
+      void refreshLiveSyncOverrides();
+    }, 20000);
+    return () => window.clearInterval(id);
+  }, [pendingSyncReports.length]);
 
   // Keep warm mic stream synced with user's default setting
   useEffect(() => {

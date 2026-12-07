@@ -1,1 +1,16 @@
-{}
+{
+  "tudo sobre voce::morada": {
+    "songTitle": "É Tudo Sobre Você",
+    "songArtist": "Morada",
+    "youtubeVideoId": "zRptfe00xP8",
+    "playbackTitle": "É TUDO SOBRE VOCÊ - PLAYBACK MORADA",
+    "playbackAuthor": "ENCARTE",
+    "playbackDurationSec": 379,
+    "preferredLrcId": 8810676,
+    "lyricDelaySec": 0,
+    "verified": true,
+    "note": "Pareado com playback da versão oficial do álbum Ele É (6:19) e letra sincronizada LRCLIB #8810676 (6:12) — corrigindo o desalinhamento da versão estendida de 8:22 (Issue #1)",
+    "issueNumber": 1,
+    "updatedAt": "2026-12-07T03:15:00.000Z"
+  }
+}

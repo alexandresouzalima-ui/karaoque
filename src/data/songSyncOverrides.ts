@@ -39,25 +39,85 @@ export function normalizeOverrideKey(title: string, artist: string): string {
   return `${clean(title)}::${clean(shortArtist)}`;
 }
 
+export const SYNC_OVERRIDES_UPDATED_EVENT = 'karaoque:sync-overrides-updated';
+
+const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '');
+
 /**
- * Curated sync overrides registry loaded from songSyncOverrides.json.
- * Updated automatically via GitHub Action PRs (auto-sync-triage.yml) whenever users report
- * out-of-sync songs via the Alert button, or manually by the KaraOque team.
+ * Curated sync overrides registry loaded from songSyncOverrides.json (bundled baseline)
+ * and dynamically enriched from /api/sync-overrides so newly auto-merged fixes go live
+ * in seconds without waiting for a full Vercel rebuild.
  */
 export const SONG_SYNC_OVERRIDES: Record<string, SongSyncOverride> =
   overridesData as Record<string, SongSyncOverride>;
+
+let activeSyncOverrides: Record<string, SongSyncOverride> = { ...SONG_SYNC_OVERRIDES };
+let activeOverridesFingerprint = JSON.stringify(activeSyncOverrides);
+
+export function getActiveSyncOverrides(): Record<string, SongSyncOverride> {
+  return activeSyncOverrides;
+}
+
+export async function refreshLiveSyncOverrides(): Promise<Record<string, SongSyncOverride>> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+    return activeSyncOverrides;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(`${API_BASE}/api/sync-overrides`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+    if (!res.ok) return activeSyncOverrides;
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!contentType.includes('application/json')) return activeSyncOverrides;
+
+    const json = (await res.json()) as { overrides?: Record<string, SongSyncOverride> };
+    const remote = json?.overrides;
+    if (!remote || typeof remote !== 'object' || Array.isArray(remote)) {
+      return activeSyncOverrides;
+    }
+
+    const merged: Record<string, SongSyncOverride> = { ...SONG_SYNC_OVERRIDES };
+    for (const [key, entry] of Object.entries(remote)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const existing = merged[key];
+      if (
+        !existing ||
+        !existing.updatedAt ||
+        (entry.updatedAt && entry.updatedAt >= existing.updatedAt)
+      ) {
+        merged[key] = entry;
+      }
+    }
+
+    const nextFingerprint = JSON.stringify(merged);
+    if (nextFingerprint !== activeOverridesFingerprint) {
+      activeSyncOverrides = merged;
+      activeOverridesFingerprint = nextFingerprint;
+      window.dispatchEvent(new CustomEvent(SYNC_OVERRIDES_UPDATED_EVENT));
+    }
+  } catch {
+    // Offline or static-only hosting (e.g. GitHub Pages) — keep bundled overrides silently
+  }
+
+  return activeSyncOverrides;
+}
 
 export function findSongSyncOverride(
   songId: string,
   title: string,
   artist: string,
 ): SongSyncOverride | null {
-  if (SONG_SYNC_OVERRIDES[songId]) {
-    return SONG_SYNC_OVERRIDES[songId];
+  if (activeSyncOverrides[songId]) {
+    return activeSyncOverrides[songId];
   }
   const normKey = normalizeOverrideKey(title, artist);
-  if (SONG_SYNC_OVERRIDES[normKey]) {
-    return SONG_SYNC_OVERRIDES[normKey];
+  if (activeSyncOverrides[normKey]) {
+    return activeSyncOverrides[normKey];
   }
   return null;
 }

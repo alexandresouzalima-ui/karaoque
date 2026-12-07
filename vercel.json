@@ -16,6 +16,10 @@
       "destination": "/api/sync-report"
     },
     {
+      "source": "/api/sync-overrides",
+      "destination": "/api/sync-overrides"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
