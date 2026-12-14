@@ -169,7 +169,7 @@ export function SongGallery({
           );
         }
       } catch {
-        setOnlineError('Erro de conexão ao carregar a música completa do banco online.');
+        setOnlineError('Erro de conexão ao carregar a música completa da biblioteca.');
       } finally {
         setLoadingTopId(null);
       }
@@ -194,7 +194,7 @@ export function SongGallery({
         );
       }
     } catch {
-      setOnlineError('Não foi possível consultar o banco online agora.');
+      setOnlineError('Não foi possível consultar a biblioteca agora.');
     } finally {
       setOnlineLoading(false);
     }
@@ -353,7 +353,7 @@ export function SongGallery({
             onClick={() => setTab('online')}
           >
             <Globe size={14} />
-            <span>Banco Online ({KARAOKE_CATALOG_1000.length})</span>
+            <span>Biblioteca ({KARAOKE_CATALOG_1000.length})</span>
           </button>
           <button
             type="button"
@@ -402,7 +402,7 @@ export function SongGallery({
             <div className="online-search-head">
               <div>
                 <h2 className="online-title">
-                  <Zap size={18} /> Biblioteca Online — {KARAOKE_CATALOG_1000.length} Músicas Completas
+                  <Zap size={18} /> Biblioteca — {KARAOKE_CATALOG_1000.length} Músicas Completas
                 </h2>
                 <p className="online-subtitle">
                   Playbacks de estúdio da versão original • Filtre por estilo musical, ordem
@@ -734,7 +734,7 @@ export function SongGallery({
               ? 'Clique no coração ❤️ em qualquer música (ou cante uma faixa) para montar automaticamente sua playlist de favoritas e mais tocadas.'
               : tab === 'imported'
                 ? 'Você ainda não importou nenhuma faixa própria. Clique em "Importar MP3" para enviar um áudio e letra LRC.'
-                : 'Tente outro termo de busca ou abra o Top 200 no Banco Online.'}
+                : 'Tente outro termo de busca ou explore a Biblioteca.'}
           </p>
           {tab === 'imported' && (
             <button type="button" className="btn btn-primary" onClick={onOpenImport}>
