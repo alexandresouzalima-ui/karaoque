@@ -6,6 +6,11 @@ import { ROCK_SONGS } from './catalog/rock';
 import { CLASSICOS_90_2000_SONGS } from './catalog/classicos90e2000';
 import { MPB_FORRO_POP_SONGS } from './catalog/mpbForroPop';
 import { KPOP_SONGS } from './catalog/kpop';
+import { TRENDING_HITS_SONGS } from './catalog/trendingHits';
+import {
+  CLASSICOS_90_2000_EXTRA_SONGS,
+  GOSPEL_EXTRA_SONGS,
+} from './catalog/catalogExpansion';
 
 export interface TopKaraokeItem {
   id: string;
@@ -19,6 +24,7 @@ export interface TopKaraokeItem {
 
 export const MUSIC_STYLE_FILTERS = [
   'Todos',
+  'Em Alta & Hits',
   'Gospel',
   'Sertanejo',
   'Pagode & Samba',
@@ -48,6 +54,9 @@ const ALL_RAW_SEEDS: CatalogSeedRow[] = [
   ...CLASSICOS_90_2000_SONGS,
   ...MPB_FORRO_POP_SONGS,
   ...KPOP_SONGS,
+  ...TRENDING_HITS_SONGS,
+  ...GOSPEL_EXTRA_SONGS,
+  ...CLASSICOS_90_2000_EXTRA_SONGS,
 ];
 
 function buildUniqueCatalog(rows: CatalogSeedRow[]): TopKaraokeItem[] {

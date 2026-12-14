@@ -253,7 +253,7 @@ export function SongGallery({
             Vire as 5 cadeiras e busque a <span className="gradient-text">nota de 0 a 100</span>
           </h1>
           <p className="hero-desc">
-            Explore <strong>{KARAOKE_CATALOG_1000.length.toLocaleString('pt-BR')} músicas de karaokê</strong> com filtro por estilo (Gospel anos 80
+            Explore <strong>{KARAOKE_CATALOG_1000.length.toLocaleString('pt-BR')} músicas de karaokê</strong> com filtro por estilo (Em Alta &amp; Hits, Gospel anos 80
             a hoje, Sertanejo, Pagode, Rock, K-Pop, Clássicos 90/2000 e MPB), playbacks de estúdio reais e
             5 jurados dançando no palco!
           </p>
@@ -442,7 +442,7 @@ export function SongGallery({
                 <Search size={18} />
                 <input
                   type="text"
-                  placeholder={`Filtrar nas ${KARAOKE_CATALOG_1000.length.toLocaleString('pt-BR')} músicas (ex.: KATSEYE, ILLIT, CBJR) ou clicar em Buscar Online...`}
+                  placeholder={`Filtrar nas ${KARAOKE_CATALOG_1000.length.toLocaleString('pt-BR')} músicas (ex.: Zara Larsson, Laufey, Ella Langley, Gospel) ou Buscar Online...`}
                   value={onlineQuery}
                   onChange={(e) => {
                     setOnlineQuery(e.target.value);
