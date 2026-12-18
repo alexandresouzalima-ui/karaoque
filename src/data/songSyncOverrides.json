@@ -1,4 +1,18 @@
 {
+  "touch::katseye": {
+    "songTitle": "Touch",
+    "songArtist": "KATSEYE",
+    "youtubeVideoId": "WMUEVCrnjbc",
+    "playbackTitle": "KATSEYE - Touch (Official Instrumental)",
+    "playbackAuthor": "oncezen mixes",
+    "playbackDurationSec": 128,
+    "preferredLrcId": 11098432,
+    "lyricDelaySec": 0,
+    "verified": true,
+    "note": "Novo pareamento automático (Δ1s) via Issue #2",
+    "issueNumber": 2,
+    "updatedAt": "2026-12-18T00:37:55.615Z"
+  },
   "tudo sobre voce::morada": {
     "songTitle": "É Tudo Sobre Você",
     "songArtist": "Morada",
