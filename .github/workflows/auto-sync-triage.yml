@@ -125,3 +125,6 @@ jobs:
             printf "\n\n🔗 **Pull Request aguardando sua aprovação:** %s\nRevise o link acima e clique em **Merge** para publicar na Vercel.\n" "$PR_URL" >> "$COMMENT_BODY_PATH"
           fi
           gh issue comment "$ISSUE_NUMBER" --body-file "$COMMENT_BODY_PATH"
+          if [ "$AUTO_MERGED" = "true" ] && [ -n "$PR_URL" ]; then
+            gh issue close "$ISSUE_NUMBER" --reason completed || true
+          fi
