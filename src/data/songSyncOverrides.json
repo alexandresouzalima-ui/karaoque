@@ -1,4 +1,18 @@
 {
+  "boate azul::bruno": {
+    "songTitle": "Boate Azul",
+    "songArtist": "Bruno & Marrone",
+    "youtubeVideoId": "mpm1GXqMbzE",
+    "playbackTitle": "Boate Azul (Karaoke Version)",
+    "playbackAuthor": "Brazilian HitMakers - Topic",
+    "playbackDurationSec": 206,
+    "preferredLrcId": 33995132,
+    "lyricDelaySec": 0,
+    "verified": true,
+    "note": "Novo pareamento automático (Δ6s) via Issue #5",
+    "issueNumber": 5,
+    "updatedAt": "2027-01-01T06:09:05.342Z"
+  },
   "touch::katseye": {
     "songTitle": "Touch",
     "songArtist": "KATSEYE",
